@@ -1,14 +1,12 @@
 import re
 from pathlib import Path
 from typing import Any
-
-from charset_normalizer import md
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from tiiauo.import_process.base import NodeBase
-from tiiauo.import_process.state import ImportGraphState
-from tiiauo.tool.logger import logger
-from tiiauo.tool.to_json_format import to_json
+from rag_engine.ingestion.base import NodeBase
+from rag_engine.ingestion.state import ImportGraphState
+from rag_engine.infrastructure.logger import logger
+from rag_engine.infrastructure.to_json_format import to_json
 
 
 class NodeDocumentSplit(NodeBase):
@@ -36,13 +34,13 @@ class NodeDocumentSplit(NodeBase):
         # 按行切分
         sections = self.split_sections(file_title, md_content)
 
-        final_sections = self.split_long_sections(sections)
+        final_sections = self.split_long_sections(sections,file_title)
 
-        json_path = self.backup_chunks(file_title, final_sections, state)
+        # json_path = self.backup_chunks(file_title, final_sections, state)
 
         return {
             "chunks": final_sections,
-            "chunks_json_path": str(json_path)
+            # "chunks_json_path": str(json_path)
         }
 
     def backup_chunks(self, file_title: str, final_sections: list[Any], state: ImportGraphState) -> Path:
@@ -53,7 +51,7 @@ class NodeDocumentSplit(NodeBase):
             f.write(to_json(final_sections))
         return json_path
 
-    def split_long_sections(self, sections: list[Any]) -> list[Any]:
+    def split_long_sections(self, sections: list[Any],file_title) -> list[Any]:
         final_sections = []
         spliter = RecursiveCharacterTextSplitter(
             chunk_size=self.chunk_size,
@@ -87,8 +85,8 @@ class NodeDocumentSplit(NodeBase):
                 final_sections.append({
                     "title": title,
                     "content": title + "\n\n" + chunk,
+                    "file_title": file_title,
                     "part": part,
-                    "chunk_len": len(chunk),
                     "content_len": content_len,
 
                 })
@@ -97,7 +95,6 @@ class NodeDocumentSplit(NodeBase):
     def split_sections(self, file_title: str, md_content: str) -> list[Any]:
         in_code_block = False
         code_fence = None
-        start_index = 0
 
         sections = []
         current_lines = []

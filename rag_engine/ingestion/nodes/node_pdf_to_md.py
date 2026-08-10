@@ -1,11 +1,11 @@
 from pathlib import Path
 from typing import Any
 
-from tiiauo.config.config import MineruConfig
-from tiiauo.import_process.base import NodeBase
-from tiiauo.import_process.state import ImportGraphState
-from tiiauo.tool.logger import logger
-from tiiauo.tool.to_json_format import to_json
+from rag_engine.config.config import MineruConfig
+from rag_engine.ingestion.base import NodeBase
+from rag_engine.ingestion.state import ImportGraphState
+from rag_engine.infrastructure.logger import logger
+from rag_engine.infrastructure.to_json_format import to_json
 
 
 class NodePDFToMD(NodeBase):
@@ -223,7 +223,7 @@ class NodePDFToMD(NodeBase):
 if __name__ == '__main__':
     node = NodePDFToMD()
     init_state = {
-        "pdf_path": r"D:\资料\资料\11、掌柜智库01\资料\05-设备手册汇总\doc\hak180产品安全手册.pdf",
+        "pdf_path": r"D:\资料\资料\掌柜智库\资料\05-设备手册汇总\doc\hak180产品安全手册.pdf",
         "local_dir":r"D:\Learn_AI\RAGProjectData"
     }
     result = node.process(init_state)

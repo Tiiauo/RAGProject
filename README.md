@@ -1,89 +1,83 @@
 # RAGProject
 
-一个基于 **LangGraph** 编排的 RAG（Retrieval-Augmented Generation，检索增强生成）项目。
+一个使用 **LangGraph** 编排的 RAG（Retrieval-Augmented Generation，检索增强生成）项目，包含相互独立的知识入库 Graph 和知识查询 Graph。
 
-当前阶段聚焦于实现 **RAG 知识库构建流程**：将 PDF 或 Markdown 文档依次完成解析、图片理解、文本切分、主体识别、向量化，并写入 Milvus。后续将在同一套 Graph 架构下增加 **知识检索流程**，最终形成“知识入库 Graph + 知识检索 Graph”两条相互独立、共享数据规范的工作流。
+当前完成情况：
 
-> 当前项目处于知识库构建阶段。输入路由、MinerU PDF 解析、Markdown 图片处理和文档切片已经实现；主体识别、BGE-M3 向量化和 Milvus 入库仍是待实现节点。
+- **知识入库 Graph**：PDF/Markdown 路由、MinerU 解析、图片理解、文档切片、主体识别、BGE-M3 混合向量化和 Milvus 写入均已有实际实现。
+- **知识查询 Graph**：State、节点基类、七个查询节点和并行检索路由已经建立，但节点内部仍以 TODO 或空结果为主，尚不能完成真实检索问答。
+- **服务层**：FastAPI 已加入依赖，但尚未提供正式的入库或查询接口。
 
-## 项目目标
-
-- 使用 Graph 描述 RAG 流程，使节点职责、执行顺序和状态流转清晰可见。
-- 支持 PDF、Markdown 等不同来源的知识文档接入。
-- 将文档解析、切片、标签提取、向量化和持久化拆分为可独立测试的节点。
-- 为后续混合检索、重排、上下文组装和答案生成预留扩展空间。
-- 通过统一的 State 在节点之间传递数据，减少模块之间的直接依赖。
+> “已实现”表示代码逻辑已经接入主 Graph，不代表所有外部服务组合都已完成自动化集成测试或达到生产可用标准。
 
 ## 总体架构
 
-项目计划由两个 Graph 组成：
-
 ```mermaid
 flowchart LR
-    Source["PDF / Markdown 文档"] --> ImportGraph["知识库构建 Graph<br/>当前阶段"]
-    ImportGraph --> VectorDB[("Milvus 向量库")]
-    UserQuery["用户问题"] --> RetrievalGraph["知识检索 Graph<br/>后续阶段"]
-    VectorDB --> RetrievalGraph
-    RetrievalGraph --> Result["相关上下文 / 最终答案"]
+    Source["PDF / Markdown"] --> ImportGraph["知识入库 Graph<br/>已实现代码链路"]
+    ImportGraph --> MinIO[("MinIO 图片存储")]
+    ImportGraph --> ItemCollection[("Milvus 主体 Collection")]
+    ImportGraph --> ChunkCollection[("Milvus 切片 Collection")]
 
-    classDef current fill:#dff7e5,stroke:#24924d,color:#163d24
-    classDef planned fill:#fff5d6,stroke:#c28b16,color:#4d3908,stroke-dasharray: 5 5
-    class ImportGraph current
-    class VectorDB,RetrievalGraph planned
+    Query["用户问题"] --> QueryGraph["知识查询 Graph<br/>骨架已建立"]
+    ItemCollection --> QueryGraph
+    ChunkCollection --> QueryGraph
+    QueryGraph -.-> Web["Web Search MCP"]
+    QueryGraph --> Answer["最终答案"]
+
+    classDef ready fill:#dff7e5,stroke:#24924d,color:#163d24
+    classDef building fill:#fff5d6,stroke:#c28b16,color:#4d3908,stroke-dasharray:5 5
+    class ImportGraph,MinIO,ItemCollection,ChunkCollection ready
+    class QueryGraph,Web,Answer building
 ```
 
-- **知识库构建 Graph（当前）**：负责把原始文档转换为可检索的向量数据。
-- **知识检索 Graph（规划）**：负责理解问题、检索知识、重排结果、组装上下文，并按需要生成答案。
+两条 Graph 使用各自独立的 State 和节点基类，通过 Milvus 中的主体数据和文档切片数据衔接。
 
-两条 Graph 通过 Milvus 中的数据结构衔接，但各自维护独立的状态类型和节点，便于分别开发、测试和扩展。
+## 知识入库 Graph
 
-## 当前知识库构建流程
-
-入口节点根据文件后缀选择处理分支：PDF 先转换为 Markdown，Markdown 则直接进入后续流程。
+### 工作流
 
 ```mermaid
 flowchart TD
     Start(["开始"]) --> Entry["NodeEntry<br/>校验文件并识别类型"]
-    Entry -->|PDF| PDFToMD["NodePDFToMD<br/>PDF 结构化解析"]
-    Entry -->|Markdown| MDImage["NodeMDImg<br/>Markdown 图片处理"]
+    Entry -->|PDF| PDFToMD["NodePDFToMD<br/>MinerU 结构化解析"]
+    Entry -->|Markdown| MDImage["NodeMDImg<br/>图片理解与链接替换"]
     PDFToMD --> MDImage
-    MDImage --> Split["NodeDocumentSplit<br/>文档切片"]
-    Split --> Recognition["NodeItemNameRecognition<br/>主体识别与标签提取"]
-    Recognition --> Embedding["NodeBGEEmbedding<br/>BGE-M3 向量化"]
-    Embedding --> Milvus["NodeImportMilvus<br/>写入向量库"]
+    MDImage --> Split["NodeDocumentSplit<br/>标题分段与长文本切片"]
+    Split --> Item["NodeItemNameRecognition<br/>主体识别与主体入库"]
+    Item --> Embedding["NodeBGEEmbedding<br/>稠密 + 稀疏向量化"]
+    Embedding --> Milvus["NodeImportMilvus<br/>文档切片入库"]
     Milvus --> End(["结束"])
 ```
 
-### 节点状态
+### 节点完成状态
 
-| 节点 | 职责 | 当前状态 |
+| 节点 | 当前职责 | 状态 |
 | --- | --- | --- |
-| `NodeEntry` | 校验文件路径，识别 PDF/Markdown，并初始化分支状态 | 已实现 |
-| `NodePDFToMD` | 调用 MinerU API，将 PDF 解析为结构化 Markdown 并下载到本地 | 已实现 |
-| `NodeMDImg` | 提取 Markdown 图片，生成描述，上传 MinIO 并改写图片链接 | 已实现 |
-| `NodeDocumentSplit` | 按 Markdown 标题切段，对长段落递归切分并备份 JSON | 已实现 |
-| `NodeItemNameRecognition` | 识别文档主体并提取标签 | 待实现 |
-| `NodeBGEEmbedding` | 使用 BGE-M3 将切片转换为向量 | 待实现 |
-| `NodeImportMilvus` | 将文本、元数据和向量持久化到 Milvus | 待实现 |
+| `NodeEntry` | 校验输入文件，识别 PDF/Markdown 并设置条件路由字段 | 已实现 |
+| `NodePDFToMD` | 上传 PDF 到 MinerU，轮询解析结果，下载并解压 Markdown | 已实现 |
+| `NodeMDImg` | 识别 Markdown 图片、生成描述、上传 MinIO 并替换图片链接 | 已实现 |
+| `NodeDocumentSplit` | 按 Markdown 标题切段，并对长文本递归切片 | 已实现 |
+| `NodeItemNameRecognition` | 使用 LLM 识别主体名称，写入切片并维护主体 Collection | 已实现 |
+| `NodeBGEEmbedding` | 使用本地 BGE-M3 为切片生成稠密向量和稀疏向量 | 已实现 |
+| `NodeImportMilvus` | 创建切片 Collection、替换同名文档数据并写入切片 | 已实现 |
 
-`NodeItemNameRecognition`、`NodeBGEEmbedding` 和 `NodeImportMilvus` 当前会原样返回 State，可用于验证 Graph 的连接关系，但尚不会生成真实的主体标签、向量或入库结果。
+### PDF 解析
 
-### PDF 解析子流程
-
-`NodePDFToMD` 当前通过 MinerU API 完成 PDF 结构化解析：
+`NodePDFToMD` 通过 MinerU API 完成以下流程：
 
 ```mermaid
 flowchart LR
-    Check["校验 pdf_path、local_dir 和 Token"] --> Batch["向 MinerU 申请批次与上传地址"]
+    Check["校验 pdf_path、local_dir、Token"] --> Batch["创建 MinerU 批次"]
     Batch --> Upload["上传 PDF"]
-    Upload --> Poll["按 batch_id 轮询解析状态"]
-    Poll --> Download["下载解析结果 ZIP"]
+    Upload --> Poll["按 batch_id 轮询"]
+    Poll --> Download["下载结果 ZIP"]
     Download --> Unzip["解压到 local_dir/task_id/文件名/"]
     Unzip --> Rename["full.md 重命名为 原文件名.md"]
     Rename --> State["写回 State.md_path"]
 ```
 
-假设 `task_id` 为 `T1-manual`、输入为 `manual.pdf`、输出目录为 `D:\\RAGProjectData`，PDF 解析阶段的主要产物为：
+假设 `task_id=T1-manual`、输入文件为 `manual.pdf`、`local_dir=D:\\RAGProjectData`，主要本地产物为：
 
 ```text
 D:\RAGProjectData\
@@ -91,176 +85,331 @@ D:\RAGProjectData\
     ├── manual.zip
     └── manual\
         ├── manual.md
-        └── ...                     # MinerU 返回的 images/ 等附属文件
+        └── images\                 # MinerU 解析出的图片
 ```
 
-> 再次解析相同 `task_id` 下的同名 PDF 时，程序会先删除 `local_dir/task_id/文件名/` 目录再重新解压。请勿把需要长期保存的其他文件放入该目录。
+重新处理相同 `task_id` 下的同名 PDF 时，`local_dir/task_id/文件名/` 会先被删除再重新解压。
 
-### Markdown 图片处理子流程
+### Markdown 图片处理
 
-`NodeMDImg` 读取 Markdown 同级的 `images/` 目录，并把本地图片转换为可供后续 RAG 检索使用的描述和在线链接：
+`NodeMDImg` 读取 Markdown 同级的 `images/` 目录：
 
 ```mermaid
 flowchart LR
-    Read["读取 Markdown"] --> Images{"存在 images/ 和图片？"}
-    Images -->|否| Skip["跳过图片处理"]
-    Images -->|是| Match["匹配 Markdown 中的图片引用"]
-    Match --> Context["截取图片前后各 300 字符"]
-    Context --> Vision["视觉模型生成中文替代文本"]
-    Vision --> Upload["上传图片到 MinIO"]
-    Upload --> Replace["替换描述与图片 URL"]
-    Replace --> Save["生成 *_new.md"]
-    Save --> State["写回 State.md_content"]
+    Read["读取 Markdown"] --> Images{"存在可处理图片？"}
+    Images -->|否| Original["返回原始 md_content"]
+    Images -->|是| Match["匹配 Markdown 图片引用"]
+    Match --> Context["获取图片前后各 300 字符"]
+    Context --> Vision["视觉模型生成中文描述"]
+    Vision --> Upload["上传到 MinIO task_id 前缀"]
+    Upload --> Replace["替换 alt 文本和图片 URL"]
+    Replace --> State["写回 State.md_content"]
 ```
 
-当前图片处理行为：
+当前行为：
 
 - 支持 `.jpg`、`.jpeg`、`.png`、`.gif`、`.bmp` 和 `.webp`。
-- 使用兼容 OpenAI Chat Completions 接口的视觉模型，生成不超过 100 个汉字的单行中文描述。
-- 使用滑动窗口限流器限制模型调用速率，当前配置为 `60 RPM`；单次模型调用超时为 60 秒，最多重试 3 次。
-- 单张图片处理失败时会记录异常并保留原始引用，其他图片继续处理；如果全部失败，则返回原始 Markdown 内容。
-- 将成功处理的图片上传至 `MINIO_BUCKET/{task_id}/`，并把 Markdown 图片地址替换为 MinIO HTTP URL。
-- 在原 Markdown 同级目录生成 `<原文件名>_new.md`，同时把处理后的全文写入 `State.md_content` 供下游节点使用。
-- 如果 `images/` 不存在、不是目录或为空，节点返回原始 `md_content`，不中断 Graph。
+- 使用 OpenAI Chat Completions 兼容的视觉模型，当前限流为 `60 RPM`。
+- 单次模型调用超时为 60 秒，最多重试 3 次；单图失败不会中断其他图片。
+- 成功图片上传到 `MINIO_BUCKET/{task_id}/`，Markdown 中的本地引用被替换为 MinIO HTTP URL。
+- 如果没有图片或全部处理失败，返回原始 `md_content`。
+- 当前不会生成新的 Markdown 文件；处理结果只通过 `State.md_content` 传给下游节点。
+- 每次上传前会清理当前 `task_id` 前缀下的已有对象，同一任务重新运行会覆盖历史图片。
 
-> 当前实现每次上传前会删除 MinIO 中当前 `task_id` 前缀下的已有对象。不同任务应使用不同且稳定的 `task_id`，同一任务重新执行时会覆盖该任务之前的图片。
+### 文档切片
 
-### 文档切片子流程
-
-`NodeDocumentSplit` 优先使用 `State.md_content`；如果上游没有提供有效内容，则回退读取 `State.md_path`：
+`NodeDocumentSplit` 优先读取 `State.md_content`，不存在有效内容时回退读取 `State.md_path`。
 
 ```mermaid
 flowchart LR
-    Content["读取 md_content 或 md_path"] --> Normalize["统一换行符"]
-    Normalize --> Sections["按 H1-H6 标题切分 Section"]
-    Sections --> Decision{"正文长度 ≥ 300？"}
+    Content["md_content / md_path"] --> Normalize["统一换行符"]
+    Normalize --> Section["按 H1-H6 标题切分"]
+    Section --> Decision{"正文长度 ≥ 300？"}
     Decision -->|否| Keep["保留完整 Section"]
-    Decision -->|是且含 HTML table| Table["表格 Section 保持完整"]
-    Decision -->|是| Recursive["按段落、句子等递归切分"]
-    Keep --> Chunks["生成 chunks"]
-    Table --> Chunks
+    Decision -->|包含 HTML table| KeepTable["表格 Section 保持完整"]
+    Decision -->|是| Recursive["按段落、句子和空格递归切分"]
+    Keep --> Chunks["State.chunks"]
+    KeepTable --> Chunks
     Recursive --> Chunks
-    Chunks --> Backup["备份为 文件标题.json"]
-    Backup --> State["写回 chunks 与 chunks_json_path"]
 ```
 
-当前切片策略：
+当前策略：
 
-- 识别 Markdown `#` 至 `######` 标题；代码围栏内的 `#` 不会被当作标题。
-- 默认 `chunk_size=300`、`chunk_overlap=0`，长度按 Python 字符数计算。
-- 长 Section 使用 `RecursiveCharacterTextSplitter`，依次尝试空行、换行、中英文句末符号和空格等分隔符。
-- 正文中包含 `<table` 的 Section 暂不继续拆分，避免破坏 HTML 表格结构。
-- 切片包含 `title`、`content`、`part` 和长度信息；未被二次拆分的 Section 还保留 `file_title`。
-- 切片结果保存到原 Markdown 同级的 `<file_title>.json`，路径写入 `State.chunks_json_path`。
+- 支持 Markdown `#` 至 `######` 标题，代码围栏内的 `#` 不视为标题。
+- `chunk_size=300`、`chunk_overlap=0`，长度按 Python 字符数计算。
+- 长 Section 使用 `RecursiveCharacterTextSplitter`。
+- 含 `<table` 的 Section 暂不继续拆分，避免破坏 HTML 表格。
+- 切片包含 `title`、`content`、`file_title`、`part` 和 `content_len`；`part=0` 表示没有二次拆分，长切片从 1 开始编号，`content_len` 表示原 Section 的总长度。
+- `backup_chunks()` 方法仍保留，但主流程中的调用目前已注释，因此不会生成 JSON 备份，也不会写入 `chunks_json_path`。
 
+`tests/node_document_split_v2.py` 是未接入主 Graph 的实验版本，用于探索原子块、Markdown/HTML 表格和更严格的长度预算。
+
+### 主体识别与主体 Collection
+
+`NodeItemNameRecognition`：
+
+1. 从切片中截取最多 10,000 字符的上下文。
+2. 使用通用 LLM 和专用 Prompt，要求返回 JSON 格式的 `item_name`。
+3. 识别失败或结果为空时回退使用 `file_title`。
+4. 将 `item_name` 写入每一个切片。
+5. 为主体名称生成 BGE-M3 稠密/稀疏向量，并写入 Milvus 主体 Collection。
+6. 写入前按 `item_name` 删除旧记录，实现同主体替换。
+
+### 切片向量化与入库
+
+`NodeBGEEmbedding` 将每个切片的 `item_name + content` 作为输入，通过本地 BGE-M3 生成：
+
+- `dense_vector`：稠密向量。
+- `sparse_vector`：稀疏词项权重向量。
+
+`NodeImportMilvus` 随后创建或复用切片 Collection，按 `file_title` 删除旧数据，批量插入新切片，并把 Milvus 返回的主键写回各切片的 `id`。
+
+## Milvus 数据结构
+
+项目当前维护两个 Collection，名称由环境变量决定。
+
+### 主体 Collection
+
+| 字段 | 类型/说明 |
+| --- | --- |
+| `id` | INT64，自动主键 |
+| `file_title` | VARCHAR(100) |
+| `item_name` | VARCHAR(100) |
+| `dense_vector` | FLOAT_VECTOR，当前固定 1024 维 |
+| `sparse_vector` | SPARSE_FLOAT_VECTOR |
+
+- 稠密索引：`IVF_FLAT + COSINE`。
+- 稀疏索引：`SPARSE_INVERTED_INDEX + IP`。
+
+### 切片 Collection
+
+| 字段 | 类型/说明 |
+| --- | --- |
+| `id` | INT64，自动主键 |
+| `file_title` | VARCHAR(100) |
+| `title` | VARCHAR(100) |
+| `content` | VARCHAR(10000) |
+| `content_len` | INT64 |
+| `item_name` | VARCHAR(100) |
+| `part` | INT64 |
+| `dense_vector` | FLOAT_VECTOR，维度从当前切片向量动态获取 |
+| `sparse_vector` | SPARSE_FLOAT_VECTOR |
+
+- 稠密索引：`AUTOINDEX + COSINE`。
+- 稀疏索引：`SPARSE_INVERTED_INDEX + IP`。
+
+## 知识查询 Graph
+
+查询侧已建立独立的 `QueryGraphState`、节点基类和 Graph 路由：
+
+```mermaid
+flowchart TD
+    Start(["用户问题"]) --> Item["NodeItemNameConfirm<br/>确认核心主体"]
+    Item --> Decision{"已有可直接返回的 answer？"}
+    Decision -->|是| Answer["NodeAnswerOutput"]
+    Decision -->|否| Web["NodeWebSearchMcp"]
+    Decision -->|否| Vector["NodeSearchEmbedding"]
+    Decision -->|否| HyDE["NodeSearchEmbeddingHyde"]
+    Web --> RRF["NodeRrf<br/>多路结果融合"]
+    Vector --> RRF
+    HyDE --> RRF
+    RRF --> Rerank["NodeRerank"]
+    Rerank --> Answer
+    Answer --> End(["结束"])
+```
+
+### 查询节点状态
+
+| 节点 | 规划职责 | 当前状态 |
+| --- | --- | --- |
+| `NodeItemNameConfirm` | 确认用户问题中的核心商品名称 | 骨架，返回原 State |
+| `NodeWebSearchMcp` | 调用外部搜索补充信息 | 骨架，返回空列表 |
+| `NodeSearchEmbedding` | 执行 Milvus 普通混合检索 | 骨架，返回空列表 |
+| `NodeSearchEmbeddingHyde` | 通过 HyDE 扩展查询并检索 | 骨架，返回空列表 |
+| `NodeRrf` | 使用 Reciprocal Rank Fusion 融合多路召回 | TODO |
+| `NodeRerank` | 使用 Cross-Encoder 重排 | TODO |
+| `NodeAnswerOutput` | 组装上下文并生成最终答案 | TODO |
+
+查询 Graph 的路由和连接关系可以编译，但当前结果不代表真实检索或回答能力。
+
+### Query State
+
+| 阶段 | 字段 |
+| --- | --- |
+| 会话 | `session_id`、`message_id`、`history` |
+| 问题处理 | `original_query`、`rewritten_query`、`item_names` |
+| 多路召回 | `embedding_chunks`、`hyde_embedding_chunks`、`web_search_docs` |
+| 融合重排 | `rrf_chunks`、`reranked_docs` |
+| 回答生成 | `prompt`、`answer` |
 
 ## 项目结构
 
 ```text
 RAGProject/
-├── pyproject.toml                        # Python 版本与项目依赖
-├── uv.lock                               # uv 依赖锁定文件
-├── .env.example                          # 环境变量示例
+├── pyproject.toml
+├── uv.lock
+├── .env.example
+├── models/
+│   └── bge-m3/                          # 本地模型，已被 Git 忽略
+├── tests/                               # 本地实验，已被 Git 忽略
+│   ├── gpu_test.py
+│   └── node_document_split_v2.py
 └── tiiauo/
     ├── config/
-    │   └── config.py                     # MinerU、视觉模型与 MinIO 配置
+    │   ├── config.py                    # 外部服务与模型配置
+    │   └── prompt.py                    # 主体识别 Prompt
     ├── import_process/
-    │   ├── base.py                       # Graph 节点抽象基类
-    │   ├── main_graph.py                 # 知识库构建 Graph 的装配与运行入口
-    │   ├── state.py                      # 入库流程的共享状态定义
+    │   ├── base.py
+    │   ├── state.py
+    │   ├── main_import_graph.py         # 入库 Graph 入口
     │   └── nodes/
-    │       ├── node_entry.py             # 输入校验与格式路由
-    │       ├── node_pdf_to_md.py         # PDF 转 Markdown
-    │       ├── node_md_img.py            # Markdown 图片处理
-    │       ├── node_document_split.py    # 文档切片
+    │       ├── node_entry.py
+    │       ├── node_pdf_to_md.py
+    │       ├── node_md_img.py
+    │       ├── node_document_split.py
     │       ├── node_item_name_recognition.py
-    │       ├── node_bge_embedding.py     # 文本向量化
-    │       └── node_import_milvus.py     # Milvus 入库
+    │       ├── node_bge_embedding.py
+    │       └── node_import_milvus.py
+    ├── query_process/
+    │   ├── base.py
+    │   ├── state.py
+    │   ├── main_query_graph.py          # 查询 Graph 入口
+    │   └── nodes/
+    │       ├── node_item_name_confirm.py
+    │       ├── node_web_search_mcp.py
+    │       ├── node_search_embedding.py
+    │       ├── node_search_embedding_hyde.py
+    │       ├── node_rrf.py
+    │       ├── node_rerank.py
+    │       └── node_answer_output.py
     └── tool/
-        ├── get_minio_client.py           # MinIO 客户端、Bucket 与访问策略初始化
-        ├── logger.py                     # 彩色日志配置
-        ├── sliding_window_rate_limiter.py # 视觉模型 RPM 限流
-        └── to_json_format.py             # 日志用 JSON 格式化工具
+        ├── download_model.py
+        ├── embedding_tool.py
+        ├── milvus_tool.py
+        ├── minio_tool.py
+        ├── sliding_window_rate_limiter.py
+        ├── logger.py
+        └── to_json_format.py
 ```
+
+`rag_engine/ingestion/nodes_back/` 是本地备份目录，不属于当前主流程。
 
 ## State 数据流
 
-`ImportGraphState` 是入库 Graph 中所有节点共享的数据契约。节点只负责读取自身需要的字段，并返回本节点新增或更新的字段。
+入库 Graph 的主要字段：
 
-| 数据类别 | 字段 | 用途 |
+| 类别 | 字段 | 用途 |
 | --- | --- | --- |
-| 任务信息 | `task_id` | 标识一次入库任务，便于日志追踪和幂等处理 |
-| 流程控制 | `is_md_read_enabled`、`is_pdf_read_enabled` | 控制入口后的条件分支 |
-| 文件路径 | `local_file_path`、`local_dir`、`pdf_path`、`md_path` | 保存原始文件和中间产物位置 |
-| 文档信息 | `file_title`、`md_content` | 保存标题和 Markdown 全文 |
-| 处理结果 | `chunks`、`chunks_json_path`、`item_name` | 保存切片、JSON 备份路径、主体和标签信息 |
-| 向量数据 | `embeddings_content` | 保存准备写入 Milvus 的向量及关联内容 |
+| 任务 | `task_id` | 隔离本地文件和 MinIO 对象 |
+| 路由 | `is_md_read_enabled`、`is_pdf_read_enabled` | 选择 PDF 或 Markdown 分支 |
+| 路径 | `local_file_path`、`local_dir`、`pdf_path`、`md_path` | 输入文件与解析产物路径 |
+| 文档 | `file_title`、`md_content` | 标题和处理后的 Markdown 全文 |
+| 切片 | `chunks` | 切片及其主体、向量和 Milvus ID |
+| 主体 | `item_name` | 当前文档识别出的主要商品/对象名称 |
 
-随着节点逐步实现，建议把 State 中非入口必需的字段声明为可选字段，或为不同阶段定义更明确的数据模型，避免节点在中间字段尚未产生时误用数据。
+`ImportGraphState` 中仍声明了 `chunks_json_path` 和 `embeddings_content`，但当前主流程没有写入这两个字段；实际向量直接保存在 `chunks` 的 `dense_vector`、`sparse_vector` 中。
 
 ## 环境要求
 
-- Python `>= 3.13`
-- 推荐使用 [uv](https://docs.astral.sh/uv/) 管理依赖
-- PDF 解析需要 MinerU API Token，并且运行环境能够访问 MinerU 服务
-- 图片处理需要支持图片输入的 OpenAI 兼容模型，以及可访问的 MinIO 服务
-- 后续完整运行入库流程时，还需要 Embedding 模型和 Milvus 实例
+- Python `>=3.13,<3.14`
+- 推荐使用 uv 管理环境和锁定依赖
+- MinerU API
+- 支持图片输入的 OpenAI 兼容视觉模型
+- OpenAI 兼容通用 LLM
+- MinIO
+- Milvus
+- 本地 BGE-M3 模型
+- 可选 NVIDIA GPU；项目当前将 PyTorch/TorchVision 指向 CUDA 13.2 软件源
 
-## 安装
+## 安装依赖
 
-```bash
+```powershell
 uv sync
 ```
 
-如果不使用 uv，也可以根据 `pyproject.toml` 使用其他 Python 包管理工具创建环境并安装依赖。
+如果当前机器不适合 CUDA 13.2，需要先调整 `pyproject.toml` 中的 PyTorch 软件源或选择 CPU 版本。
 
-## 配置外部服务
+## 下载 BGE-M3
 
-复制 `.env.example` 为 `.env`，并根据实际服务填写配置：
+项目提供 ModelScope 下载脚本：
 
 ```powershell
-Copy-Item .env.example .env
+uv run python -m tiiauo.tool.download_model
 ```
 
+默认下载到：
+
+```text
+models/bge-m3/
+```
+
+模型文件体积较大，`models/` 已被 `.gitignore` 忽略。可以运行以下脚本检查 PyTorch 和 CUDA：
+
+```powershell
+uv run python tests/gpu_test.py
+```
+
+## 环境变量
+
+在项目根目录创建 `.env`。当前代码实际使用的配置如下：
+
 ```dotenv
-# PDF 解析
+# MinerU PDF 解析
 MINERU_API=your_mineru_api_token
 
-# OpenAI 兼容的视觉模型
+# 视觉模型：Markdown 图片理解
 VL_MODEL_NAME=your_vision_model_name
 VL_API_KEY=your_vision_model_api_key
-VL_BASE_URL=https://your-openai-compatible-provider.example/v1
+VL_BASE_URL=https://your-vision-provider.example/v1
 VL_TEMPERATURE=0
 
-# MinIO 图片存储
+# 通用 LLM：主体名称识别
+LLM_MODEL_NAME=your_llm_model_name
+LLM_API_KEY=your_llm_api_key
+LLM_BASE_URL=https://your-llm-provider.example/v1
+LLM_TEMPERATURE=0
+
+# MinIO
 MINIO_ENDPOINT=127.0.0.1:9000
 MINIO_ACCESS_KEY=your_minio_access_key
 MINIO_SECRET_KEY=your_minio_secret_key
 MINIO_BUCKET=rag-images
+
+# BGE-M3
+BGE_M3_PATH=./models/bge-m3
+BGE_DEVICE=cuda
+BGE_FP16=true
+BGE_BATCH_SIZE=16
+
+# Milvus
+MILVUS_URI=http://127.0.0.1:19530
+MILVUS_ITEM_COLLECTION=rag_items
+MILVUS_CHUNKS_COLLECTION=rag_chunks
 ```
 
-项目通过 `python-dotenv` 自动加载配置。`MINIO_ENDPOINT` 当前应填写不带 `http://` 或 `https://` 的地址；MinIO 客户端目前固定使用非 TLS 连接，并为 Bucket 设置公开读取策略。请仅在可信环境中使用，生产环境应补充 HTTPS 和更严格的访问控制。
+说明：
 
-`.env` 已被 Git 忽略，请勿将真实 Token、API Key 或存储凭据写入 README、`.env.example` 或提交到仓库。
+- `BGE_DEVICE` 可按运行环境设置为 `cuda` 或 `cpu`；使用 CPU 时建议将 `BGE_FP16=false`。
+- `MINIO_ENDPOINT` 当前应填写不带 `http://` 或 `https://` 的地址。
+- 当前 `.env.example` 仍只包含 MinerU 和视觉模型的基础示例；运行完整入库链路时，应以本节列出的实际配置为准。
+- `.env` 已被 Git 忽略，不要提交真实 Token、API Key、数据库地址或存储凭据。
 
-## 运行当前 Graph
+## 运行知识入库 Graph
 
-在项目根目录执行：
+当前入口包含本地调试路径，直接运行前需先修改示例状态：
 
-```bash
-uv run python -m tiiauo.import_process.main_graph
+```powershell
+uv run python -m tiiauo.import_process.main_import_graph
 ```
 
-运行前需要将 `tiiauo/import_process/main_graph.py` 示例中的 `local_file_path` 修改为本机真实存在的 `.pdf` 或 `.md` 文件路径。
-
-也可以在代码中直接调用：
+也可以在代码中调用：
 
 ```python
-from tiiauo.import_process.main_graph import ImportMainGraphRunner
+from rag_engine.ingestion.main_import_graph import ImportMainGraphRunner
 
 initial_state = {
     "task_id": "T1-example",
-    "local_file_path": r"D:\\documents\\example.md",
+    "local_file_path": r"D:\\documents\\manual.pdf",
     "local_dir": r"D:\\RAGProjectData",
 }
 
@@ -268,142 +417,72 @@ result = ImportMainGraphRunner.create_and_run(initial_state)
 print(result)
 ```
 
-`local_file_path` 支持 `.pdf` 和 `.md`：
+运行说明：
 
-- `task_id` 用于隔离本地解析产物和 MinIO 图片，建议每次任务都提供稳定且唯一的值。
-- 输入 PDF 时，`local_dir` 为必填项，同时必须配置 `MINERU_API`；解析结果会写入 `local_dir/task_id/`。
-- 输入 Markdown 时，会直接跳过 PDF 解析节点，进入 Markdown 图片处理节点。
-- 创建 Graph Runner 时会初始化 MinIO 客户端，因此当前运行主流程前需要确保 MinIO 配置正确且服务可访问。
-- 文档切片会生成 `chunks`，并在 Markdown 同级目录备份 JSON。
-- 主体识别、Embedding 和 Milvus 入库仍为空实现，因此当前 Graph 尚不会产生向量或数据库记录。
+- `local_file_path` 支持 `.pdf` 和 `.md`。
+- PDF 输入还需要 `local_dir` 和 `MINERU_API`；Markdown 输入会跳过 MinerU。
+- `task_id` 用于本地产物与 MinIO 对象隔离，是完整入库流程的必填业务字段，应使用稳定且唯一、不含路径分隔符的值。
+- 创建 `ImportMainGraphRunner` 时会初始化 MinIO 客户端，因此即使当前文档没有图片，也需要正确配置并启动 MinIO。
+- 完整链路还需要视觉模型、通用 LLM、本地 BGE-M3 和 Milvus 可用。
 
-当前 `tiiauo/import_process/main_graph.py` 的 `__main__` 区域使用本地示例路径。运行前请替换 `local_file_path` 和 `local_dir`，后续可再将二者改造成命令行参数或 API 入参。
+## 运行知识查询 Graph
 
-## 开发新的入库节点
-
-所有入库节点继承 `NodeBase`，统一获得开始、完成和异常日志。新增节点需要设置唯一的 `name`，并实现 `process` 方法：
-
-```python
-from tiiauo.import_process.base import NodeBase
-from tiiauo.import_process.state import ImportGraphState
-
-
-class NodeExample(NodeBase):
-    name = "node_example"
-
-    def process(self, state: ImportGraphState) -> ImportGraphState:
-        # 读取上游字段并完成本节点处理
-        return {
-            **state,
-            # "new_field": result,
-        }
+```powershell
+uv run python -m tiiauo.query_process.main_query_graph
 ```
 
-完成节点后，需要在 `ImportMainGraphRunner.add_nodes()` 中注册节点，并在 `add_edges()` 中声明它与上下游节点的连接关系。
+当前入口仅用于验证查询 Graph 的节点连接和路由。各查询节点尚未实现真实业务逻辑，请勿把运行结果视为有效检索答案。
 
-开发时建议遵循以下约定：
+## 开发约定
 
-- 一个节点只承担一个清晰职责，避免把解析、切片、向量化写在同一节点中。
-- 节点输入输出保持可序列化，方便记录状态、失败重试和任务恢复。
-- 外部服务客户端通过配置或依赖注入创建，不在节点中硬编码地址和密钥。
-- 写入 Milvus 时使用稳定的文档 ID 和切片 ID，保证重复执行同一任务不会产生重复数据。
-- 每个节点单独编写测试，再增加覆盖完整 Graph 路由和状态流转的集成测试。
-
-## Milvus 数据建议
-
-后续实现 `NodeImportMilvus` 时，每个切片建议至少保存以下信息：
-
-| 字段 | 说明 |
-| --- | --- |
-| `chunk_id` | 切片唯一标识，可由文档 ID、切片序号和内容哈希生成 |
-| `document_id` | 原始文档唯一标识 |
-| `content` | 切片原文 |
-| `dense_vector` | BGE-M3 生成的稠密向量 |
-| `sparse_vector` | 可选的稀疏向量，用于混合检索 |
-| `file_title` | 原始文件标题 |
-| `item_name` | 文档主体或业务对象名称 |
-| `source_path` | 原始文档位置 |
-| `chunk_index` | 切片在文档中的顺序 |
-| `metadata` | 页码、标题层级、标签等扩展信息 |
-
-Milvus Collection 的向量维度、距离度量和索引类型必须与实际使用的 Embedding 模型保持一致。
-
-## 后续检索 Graph 规划
-
-建议后续新增独立的 `retrieval_process` 模块，不与入库 State 或节点混用：
-
-```text
-tiiauo/retrieval_process/
-├── base.py
-├── state.py
-└── nodes/
-    ├── node_query_rewrite.py
-    ├── node_intent_recognition.py
-    ├── node_milvus_retrieval.py
-    ├── node_rerank.py
-    ├── node_context_builder.py
-    └── node_answer_generation.py
-```
-
-建议的检索流程如下：
-
-```mermaid
-flowchart LR
-    Query["用户问题"] --> Rewrite["问题改写"]
-    Rewrite --> Intent["意图识别 / 检索路由"]
-    Intent --> Retrieve["Milvus 稠密 / 稀疏 / 混合检索"]
-    Retrieve --> Rerank["结果重排"]
-    Rerank --> Context["上下文组装"]
-    Context --> Generate["答案生成"]
-    Generate --> Output["答案 + 引用来源"]
-```
-
-检索 Graph 的 State 可包含 `query`、`rewritten_query`、`intent`、`retrieved_chunks`、`reranked_chunks`、`context`、`answer` 和 `sources` 等字段。这样既能复用当前 Graph 的节点设计方式，也能避免入库数据与查询数据互相污染。
+- 入库节点继承 `tiiauo.import_process.base.NodeBase`。
+- 查询节点继承 `tiiauo.query_process.base.NodeBase`。
+- 节点需要设置唯一的 `name` 并实现 `process(state)`。
+- 新节点需在对应 Graph 的 `add_nodes()` 中注册，并在 `add_edges()` 中声明连接关系。
+- 外部服务地址和密钥通过环境变量提供，不在节点中硬编码。
+- 节点输入输出应保持可序列化，方便日志、重试和后续持久化。
 
 ## Roadmap
 
-- [x] 建立统一的 Graph 节点基类与日志机制
-- [x] 定义知识库构建 State
-- [x] 完成 PDF/Markdown 输入识别与条件路由
-- [x] 串联完整的知识库构建 Graph 骨架
-- [x] 接入 MinerU，实现 PDF 上传、解析结果轮询与下载
-- [x] 解压 MinerU 结果并生成与 PDF 同名的 Markdown 文件
-- [x] 实现 Markdown 图片识别和上下文提取
-- [x] 接入视觉模型生成图片替代文本，并增加 RPM 限流
-- [x] 上传图片到按 `task_id` 隔离的 MinIO 前缀，改写图片链接并输出处理后的 Markdown
-- [ ] 完善 MinIO 对象隔离、历史保留、并发安全和私有访问策略
-- [x] 实现按 Markdown 标题分段和长文本递归切片
-- [x] 将切片结果写入 State 并备份为 JSON
-- [ ] 实现主体识别和标签提取
-- [ ] 接入 BGE-M3 Embedding
-- [ ] 设计并创建 Milvus Collection
-- [ ] 实现向量数据的幂等写入
-- [ ] 增加节点单元测试与 Graph 集成测试
-- [ ] 新增知识检索 Graph
-- [ ] 增加混合检索、重排、引用和答案生成
-- [ ] 通过 FastAPI 对外提供入库与检索接口
+- [x] 建立知识入库 Graph 与统一节点接口
+- [x] 支持 PDF/Markdown 条件路由
+- [x] 接入 MinerU PDF 解析
+- [x] 实现视觉模型图片理解与 MinIO 上传
+- [x] 实现 Markdown 标题分段与长文本切片
+- [x] 实现 LLM 主体识别和主体 Collection
+- [x] 接入本地 BGE-M3 稠密/稀疏向量化
+- [x] 实现 Milvus 切片 Collection 与文档替换写入
+- [x] 建立知识查询 Graph、State 和并行检索路由骨架
+- [ ] 实现查询主体确认与问题改写
+- [ ] 实现 Milvus 普通混合检索
+- [ ] 实现 HyDE 检索
+- [ ] 接入 Web Search MCP
+- [ ] 实现 RRF 融合与 Cross-Encoder 重排
+- [ ] 实现带引用的答案生成
+- [ ] 增加入库与查询 Graph 的单元测试、集成测试和失败恢复
+- [ ] 决定是否恢复切片 JSON 备份，并清理未使用的 State 字段
+- [ ] 增加配置校验、命令行参数或 FastAPI 服务
+- [ ] 完善 MinIO 私有访问、对象生命周期和并发隔离
 
 ## 技术栈
 
-- **LangGraph**：工作流和状态编排
-- **LangChain**：模型、文本处理和 RAG 组件集成
+- **LangGraph**：入库与查询工作流编排
+- **LangChain**：LLM/视觉模型接入与文本组件
 - **MinerU**：PDF 结构化解析
-- **OpenAI 兼容视觉模型**：Markdown 图片理解与替代文本生成
+- **BGE-M3 / PyMilvus Model**：稠密和稀疏向量化
+- **Milvus**：主体与文档切片向量存储
 - **MinIO**：文档图片对象存储
-- **LangChain Text Splitters**：长文档递归切片
-- **PyTorch / TorchVision（CUDA 13.2）**：GPU 与后续本地模型运行基础
-- **BGE-M3（规划接入）**：稠密/稀疏文本向量化
-- **Milvus（规划接入）**：向量数据存储与检索
-- **FastAPI（规划使用）**：入库及检索服务接口
-- **uv**：Python 依赖与虚拟环境管理
+- **PyTorch / TorchVision（CUDA 13.2）**：本地模型运行基础
+- **ModelScope**：BGE-M3 模型下载
+- **FastAPI（尚未接入入口）**：后续服务层
+- **uv**：依赖与虚拟环境管理
 
 ## 注意事项
 
-- 不要提交 `.env`、密钥、模型访问令牌或数据库密码。
-- 当前代码中的示例输入和输出路径仅用于本地调试，运行前必须替换，后续建议改为命令行参数或 API 入参。
-- PDF 转换和图片理解可能产生临时文件，建议统一写入已忽略的 `output/` 或 `tmp/` 目录。
-- 当前图片节点会清理对应 `task_id` 的 MinIO 前缀；重复使用同一任务 ID 会覆盖历史图片。
-- 当前 MinIO Bucket 会被设置为公开读取，请勿存放敏感图片；生产环境应改用私有 Bucket 和签名 URL。
-- MinerU、视觉模型和 MinIO 都依赖外部服务，应继续完善请求超时、重试、失败恢复与可观测性。
-- 文档更新或删除时，需要同步更新 Milvus 中对应的切片，避免召回过期知识。
-- 对外返回检索结果时建议携带来源文件、页码或标题路径，保证答案可追溯。
+- MinIO 客户端当前固定使用非 TLS 连接，并会把 Bucket 设置为公开读取；不要存放敏感图片，生产环境应改为私有 Bucket、HTTPS 和签名 URL。
+- 图片节点以未经尾部 `/` 限定的 `task_id` 作为 MinIO 删除前缀；空值可能清空整个 Bucket，相近前缀也可能互相影响。当前必须保证 `task_id` 非空、唯一且前缀不冲突。
+- PDF 解析会覆盖相同 `task_id` 和文件名对应的解压目录。
+- 主体写入前按 `item_name` 删除旧记录；切片写入前按 `file_title` 删除旧记录。该“先删后插”流程不是事务，写入失败时可能暂时丢失旧数据。
+- 本地 `models/`、`tests/` 和 `nodes_back/` 当前均被 `.gitignore` 忽略。
+- 当前没有被 Git 跟踪的自动化测试套件；本地 `tests/` 主要用于 GPU 检查和切片 V2 实验。
+- 查询 Graph 目前是架构骨架，不具备真实搜索、融合、重排或答案生成能力。

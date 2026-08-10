@@ -3,8 +3,8 @@ from functools import lru_cache
 
 from minio import Minio
 
-from tiiauo.config.config import MinIoConfig
-from tiiauo.tool.logger import logger
+from rag_engine.config.config import MinIoConfig
+from rag_engine.infrastructure.logger import logger
 
 
 @lru_cache(maxsize=1)

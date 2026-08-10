@@ -1,0 +1,61 @@
+from langgraph.graph import StateGraph
+
+from rag_engine.retrieval.nodes.node_answer_output import NodeAnswerOutput
+from rag_engine.retrieval.nodes.node_item_name_confirm import NodeItemNameConfirm
+from rag_engine.retrieval.nodes.node_rerank import NodeRerank
+from rag_engine.retrieval.nodes.node_rrf import NodeRrf
+from rag_engine.retrieval.nodes.node_search_embedding import NodeSearchEmbedding
+from rag_engine.retrieval.nodes.node_search_embedding_hyde import NodeSearchEmbeddingHyde
+from rag_engine.retrieval.nodes.node_web_search_mcp import NodeWebSearchMcp
+from rag_engine.retrieval.state import QueryGraphState
+from rag_engine.infrastructure.logger import logger
+from rag_engine.infrastructure.to_json_format import to_json
+
+
+class QueryMainGraphRunner:
+    def __init__(self):
+        self.builder = StateGraph(state_schema=QueryGraphState)
+        self.add_nodes()
+        self.add_edges()
+        self.graph = None
+
+    def add_nodes(self):
+        self.builder.add_node(NodeItemNameConfirm.name, NodeItemNameConfirm())
+        self.builder.add_node(NodeWebSearchMcp.name, NodeWebSearchMcp())
+        self.builder.add_node(NodeSearchEmbeddingHyde.name, NodeSearchEmbeddingHyde())
+        self.builder.add_node(NodeSearchEmbedding.name, NodeSearchEmbedding())
+        self.builder.add_node(NodeRrf.name, NodeRrf())
+        self.builder.add_node(NodeRerank.name, NodeRerank())
+        self.builder.add_node(NodeAnswerOutput.name, NodeAnswerOutput())
+
+    def add_edges(self):
+        self.builder.set_entry_point(NodeItemNameConfirm.name)
+        self.builder.add_conditional_edges(NodeItemNameConfirm.name, self.after_item_name_confirm_router)
+        self.builder.add_edge(NodeWebSearchMcp.name, NodeRrf.name)
+        self.builder.add_edge(NodeSearchEmbeddingHyde.name, NodeRrf.name)
+        self.builder.add_edge(NodeSearchEmbedding.name, NodeRrf.name)
+        self.builder.add_edge(NodeRrf.name, NodeRerank.name)
+        self.builder.add_edge(NodeRerank.name, NodeAnswerOutput.name)
+        self.builder.set_finish_point(NodeAnswerOutput.name)
+
+    def after_item_name_confirm_router(self, state: QueryGraphState):
+        answer = state.get("answer","")
+        if answer:
+            return NodeAnswerOutput.name
+        else:
+            return [NodeWebSearchMcp.name, NodeSearchEmbedding.name, NodeSearchEmbeddingHyde.name]
+
+    def run(self,state):
+        if self.graph is None:
+            self.graph = self.builder.compile()
+        result = self.graph.invoke(state)
+        return result
+
+    @classmethod
+    def create_and_run(cls,state):
+        return cls().run(state)
+
+if __name__ == "__main__":
+    init_state = {}
+    res = QueryMainGraphRunner.create_and_run(init_state)
+    logger.info(to_json(res))

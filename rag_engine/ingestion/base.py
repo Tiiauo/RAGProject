@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 
-from tiiauo.import_process.state import ImportGraphState
-from tiiauo.tool.logger import logger
+from rag_engine.ingestion.state import ImportGraphState
+from rag_engine.infrastructure.logger import logger
 
 """
 查询流程节点基类

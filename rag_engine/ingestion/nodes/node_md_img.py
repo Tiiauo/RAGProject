@@ -6,12 +6,12 @@ from pathlib import Path
 from langchain.chat_models import init_chat_model
 from minio.deleteobjects import DeleteObject
 
-from tiiauo.config.config import LLMConfig, RPM, MinIoConfig
-from tiiauo.import_process.base import NodeBase
-from tiiauo.import_process.state import ImportGraphState
-from tiiauo.tool.get_minio_client import get_minio_client
-from tiiauo.tool.sliding_window_rate_limiter import SlidingWindowRateLimiter
-from tiiauo.tool.logger import logger
+from rag_engine.config.config import VLLMConfig, RPM, MinIoConfig
+from rag_engine.ingestion.base import NodeBase
+from rag_engine.ingestion.state import ImportGraphState
+from rag_engine.infrastructure.minio_tool import get_minio_client
+from rag_engine.infrastructure.sliding_window_rate_limiter import SlidingWindowRateLimiter
+from rag_engine.infrastructure.logger import logger
 
 
 class NodeMDImg(NodeBase):
@@ -70,8 +70,8 @@ class NodeMDImg(NodeBase):
                 md_content,
             )
 
-        with open(md_path_obj.parent / (md_path_obj.stem + "_new.md"), "w", encoding="utf-8") as f:
-            f.write(md_content)
+        # with open(md_path_obj.parent / (md_path_obj.stem + "_new.md"), "w", encoding="utf-8") as f:
+        #     f.write(md_content)
 
         return {
             "md_content": md_content
@@ -134,11 +134,11 @@ class NodeMDImg(NodeBase):
         }
 
         llm = init_chat_model(
-            model=LLMConfig.model_name,
+            model=VLLMConfig.model_name,
             model_provider='openai',
-            api_key=LLMConfig.api_key,
-            base_url=LLMConfig.base_url,
-            temperature=float(LLMConfig.temperature),
+            api_key=VLLMConfig.api_key,
+            base_url=VLLMConfig.base_url,
+            temperature=float(VLLMConfig.temperature),
             timeout=60,
             max_retries=3,
         )
