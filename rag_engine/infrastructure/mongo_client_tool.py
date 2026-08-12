@@ -83,7 +83,7 @@ class ChatHistoryRepository:
 
         return result.deleted_count
 
-    def update_item_names_and_query(self,session_id,item_names=None,rewritten_query=None):
+    def update_item_names_and_query(self,ids,item_names=None,rewritten_query=None):
         data = {}
         if item_names is not None:
             data["item_names"] = item_names
@@ -94,7 +94,7 @@ class ChatHistoryRepository:
             return False
 
         result = self.collection.update_many(
-            {"session_id": session_id},
+            {"_id": {"$in": ids}},
             {"$set": data},
         )
         return result.modified_count

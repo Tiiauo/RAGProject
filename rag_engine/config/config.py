@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 RPM = 60
+K = 60
 class MineruConfig:
     mineru_api = os.getenv("MINERU_API")
 
@@ -10,13 +11,13 @@ class VLLMConfig:
     model_name = os.getenv("VL_MODEL_NAME")
     api_key = os.getenv("VL_API_KEY")
     base_url = os.getenv("VL_BASE_URL")
-    temperature = os.getenv("VL_TEMPERATURE")
+    temperature = float(os.getenv("VL_TEMPERATURE"))
 
 class LLMConfig:
     model = os.getenv("LLM_MODEL_NAME")
     api_key = os.getenv("LLM_API_KEY")
     base_url = os.getenv("LLM_BASE_URL")
-    temperature = os.getenv("LLM_TEMPERATURE")
+    temperature = float(os.getenv("LLM_TEMPERATURE"))
 
 class MinIoConfig:
     minio_endpoint = os.getenv("MINIO_ENDPOINT")
@@ -40,3 +41,6 @@ class MongoConfig:
     uri = os.getenv("MONGO_URI")
     db_name = os.getenv("MONGO_DB_NAME")
     collection_name = os.getenv("MONGO_COLLECTION_NAME")
+
+class TavilyConfig:
+    api_key = os.getenv("TAVILY_API_KEY")

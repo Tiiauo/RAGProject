@@ -57,8 +57,8 @@ class ImportMainGraphRunner:
     def run(self, state: ImportGraphState):
         if self.graph is None:
             self.graph = self.builder.compile()
-        res = self.graph.invoke(state)
-        return res
+        return self.graph.invoke(state)
+
 
 
     @classmethod

@@ -1,5 +1,6 @@
 from langgraph.graph import StateGraph
 
+from rag_engine.infrastructure.mongo_client_tool import get_chat_history_repository
 from rag_engine.retrieval.nodes.node_answer_output import NodeAnswerOutput
 from rag_engine.retrieval.nodes.node_item_name_confirm import NodeItemNameConfirm
 from rag_engine.retrieval.nodes.node_rerank import NodeRerank
@@ -14,13 +15,15 @@ from rag_engine.infrastructure.to_json_format import to_json
 
 class QueryMainGraphRunner:
     def __init__(self):
+        self.history_repo = get_chat_history_repository()
         self.builder = StateGraph(state_schema=QueryGraphState)
         self.add_nodes()
         self.add_edges()
         self.graph = None
 
+
     def add_nodes(self):
-        self.builder.add_node(NodeItemNameConfirm.name, NodeItemNameConfirm())
+        self.builder.add_node(NodeItemNameConfirm.name, NodeItemNameConfirm(self.history_repo))
         self.builder.add_node(NodeWebSearchMcp.name, NodeWebSearchMcp())
         self.builder.add_node(NodeSearchEmbeddingHyde.name, NodeSearchEmbeddingHyde())
         self.builder.add_node(NodeSearchEmbedding.name, NodeSearchEmbedding())
@@ -48,8 +51,7 @@ class QueryMainGraphRunner:
     def run(self,state):
         if self.graph is None:
             self.graph = self.builder.compile()
-        result = self.graph.invoke(state)
-        return result
+        return self.graph.invoke(state)
 
     @classmethod
     def create_and_run(cls,state):
