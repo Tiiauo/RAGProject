@@ -49,7 +49,7 @@ class NodePDFToMD(NodeBase):
     def unzip_file_with_rename(self, state,local_dir_obj: Path, pdf_path_obj: Path, zip_path: Path):
         import zipfile
         import shutil
-        unzipped_file_path_obj = local_dir_obj /state.get("task_id","") / pdf_path_obj.stem
+        unzipped_file_path_obj = local_dir_obj / pdf_path_obj.stem
         if unzipped_file_path_obj.exists():
             shutil.rmtree(unzipped_file_path_obj)
         unzipped_file_path_obj.mkdir(parents=True, exist_ok=True)
@@ -76,7 +76,7 @@ class NodePDFToMD(NodeBase):
     def download_zip(self, state ,local_dir_obj: Path, pdf_path_obj: Path, zip_url) -> Path:
         import requests
 
-        zip_path = local_dir_obj / state.get("task_id","") / f"{pdf_path_obj.stem}.zip"
+        zip_path = local_dir_obj  / f"{pdf_path_obj.stem}.zip"
         if not zip_path.parent.exists():
             zip_path.parent.mkdir(parents=True, exist_ok=True)
         res_download = requests.get(zip_url, timeout=60)

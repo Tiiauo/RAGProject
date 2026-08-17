@@ -58,6 +58,9 @@ class QueryMainGraphRunner:
         return cls().run(state)
 
 if __name__ == "__main__":
-    init_state = {}
+    init_state = {
+        "session_id": "test_session",
+        "original_query": "烫金机hak180如何使用",
+    }
     res = QueryMainGraphRunner.create_and_run(init_state)
     logger.info(to_json(res))

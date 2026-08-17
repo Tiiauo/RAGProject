@@ -81,7 +81,7 @@ class NodeMDImg(NodeBase):
         delete_obj_list = [
             DeleteObject(item.object_name)
             for item in
-            self.minio_client.list_objects(MinIoConfig.minio_bucket_name, state.get("task_id",""),recursive=True)
+            self.minio_client.list_objects(MinIoConfig.minio_bucket_name, MinIoConfig.minio_img_dir,recursive=True)
         ]
         if delete_obj_list:
             errors = self.minio_client.remove_objects(MinIoConfig.minio_bucket_name, delete_obj_list)
@@ -91,11 +91,11 @@ class NodeMDImg(NodeBase):
         for image_file in success_images:
             self.minio_client.fput_object(
                 MinIoConfig.minio_bucket_name,
-                state.get("task_id","") + "/" + image_file["file_name"],
+                MinIoConfig.minio_img_dir + "/" + image_file["file_name"],
                 image_file["images_path"]
             )
 
-            url = f"http://{MinIoConfig.minio_endpoint}/{MinIoConfig.minio_bucket_name}/{state.get("task_id","")}/{image_file['file_name']}"
+            url = f"http://{MinIoConfig.minio_endpoint}/{MinIoConfig.minio_bucket_name}/{image_file['file_name']}"
             image_file["url"] = url
 
     def get_images_desc(self, file_name_list,  images_path_obj,md_content):
@@ -273,7 +273,6 @@ class NodeMDImg(NodeBase):
 if __name__ == '__main__':
     node = NodeMDImg()
     init_state = {
-        "task_id": "test01",
         "md_path": r"D:\Learn_AI\RAGProjectData\hak180产品安全手册\hak180产品安全手册.md"
     }
     node.process(init_state)

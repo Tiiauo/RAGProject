@@ -1,5 +1,7 @@
+import time
 from abc import ABC, abstractmethod
 
+from rag_engine.infrastructure.task_utils import add_running_task, add_done_task, add_node_duration
 from rag_engine.ingestion.state import ImportGraphState
 from rag_engine.infrastructure.logger import logger
 
@@ -26,13 +28,17 @@ class NodeBase(ABC):
         try:
             # 1. 开始准备执行节点
             logger.info(f"--- {self.name} 开始啦 ---")
-
+            task_id = state.get("task_id")
+            add_running_task(task_id, self.name)
+            start_time = time.time()
             # 2. 执行节点
             result = self.process(state)
 
             # 3. 执行节点成功
             logger.info(f"--- {self.name} 完成啦 ---")
-
+            end_time = time.time()
+            add_done_task(task_id, self.name)
+            add_node_duration(task_id, self.name, end_time - start_time)
             return result
 
         except Exception:

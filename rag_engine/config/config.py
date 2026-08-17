@@ -1,9 +1,16 @@
 import os
+
+import torch
 from dotenv import load_dotenv
+
 load_dotenv()
 
 RPM = 60
 K = 60
+RERANK_GAP_ABS = 0.15
+RERANK_GAP_RATIO = 0.2
+RERANK_MAX_TOPK = 10
+RERANK_MIN_TOPK = 3
 class MineruConfig:
     mineru_api = os.getenv("MINERU_API")
 
@@ -24,6 +31,7 @@ class MinIoConfig:
     minio_access_key = os.getenv("MINIO_ACCESS_KEY")
     minio_secret_key = os.getenv("MINIO_SECRET_KEY")
     minio_bucket_name = os.getenv("MINIO_BUCKET")
+    minio_img_dir = os.getenv("MINIO_IMG_DIR")
 
 class EmbeddingConfig:
     bge_m3_path = os.getenv("BGE_M3_PATH")
@@ -44,3 +52,8 @@ class MongoConfig:
 
 class TavilyConfig:
     api_key = os.getenv("TAVILY_API_KEY")
+
+
+class RerankerConfig:
+    api_key = os.getenv("RERANK_API_KEY")
+    base_url = os.getenv("RERANK_BASE_URL")

@@ -71,10 +71,14 @@ class NodeItemNameConfirm(NodeBase):
         ]
 
         response = llm.invoke(input=messages)
-        res_json = response.content
-        if res_json.startswith("```json"):
-            res_json = res_json[7:-3]
-        res_dict = json.loads(res_json)
+        try:
+            res_json = response.content
+            if res_json.startswith("```json"):
+                res_json = res_json[7:-3]
+            res_dict = json.loads(res_json)
+        except Exception as e:
+            logger.warning(f"LLM 返回内容无法解析为 JSON，回退使用原始问题: {e}")
+            return [], original_query
         item_names = res_dict.get("item_names", [])
         rewritten_query = res_dict.get("rewritten_query", "")
 
@@ -118,24 +122,27 @@ class NodeItemNameConfirm(NodeBase):
 
     def resolve_item_candidates(self, search_item_names):
         """根据候选分数确定最终商品名称或生成确认提示。"""
-        confirm_item_names = [
-            item.get("search_item_name")
-            for item in search_item_names
-            if item["score"] >= 0.85
-        ]
-
-        option_item_names = [
-            item.get("search_item_name")
-            for item in search_item_names
-            if 0.6 <= item["score"] < 0.85
-        ]
+        confirm_item_names = []
+        option_item_names = []
+        for item in search_item_names:
+            score = item.get("score") or 0
+            search_item_name = item.get("search_item_name")
+            if not search_item_name:
+                continue
+            if score >= 0.85:
+                if search_item_name not in confirm_item_names:
+                    confirm_item_names.append(search_item_name)
+            elif score >= 0.6:
+                if search_item_name not in option_item_names:
+                    option_item_names.append(search_item_name)
 
         if confirm_item_names:
             final_item_names = confirm_item_names
             answer = ""
         elif option_item_names:
             final_item_names = []
-            answer = f"请从以下选项中选择一个商品名称进行确认：{'\n'.join(option_item_names)}"
+            option_text = "\n".join(option_item_names)
+            answer = f"请从以下选项中选择一个商品名称进行确认：{option_text}"
         else:
             final_item_names = []
             answer = "无法确认商品名称，请重新描述。"

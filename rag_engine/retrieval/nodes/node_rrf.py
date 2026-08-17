@@ -18,19 +18,22 @@ class NodeRrf(NodeBase):
     name: str = "node_rrf"
 
     def process(self, state: QueryGraphState):
-        hyde_embedding_chunks = state.get("hyde_embedding_chunks")
-        embedding_chunks = state.get("embedding_chunks")
+        hyde_embedding_chunks = state.get("hyde_embedding_chunks") or []
+        embedding_chunks = state.get("embedding_chunks") or []
         if not hyde_embedding_chunks:
-            logger.info("【node_rrf】hyde_embedding_chunks 为空")
-            raise Exception("hyde_embedding_chunks 为空")
+            logger.info("【node_rrf】hyde_embedding_chunks 为空，跳过该路召回")
         if not embedding_chunks:
-            logger.info("【node_rrf】embedding_chunks 为空")
-            raise Exception("embedding_chunks 为空")
+            logger.info("【node_rrf】embedding_chunks 为空，跳过该路召回")
 
-        weight_embedding = [
-            (embedding_chunks, 1),
-            (hyde_embedding_chunks, 1)
-        ]
+        weight_embedding = []
+        if embedding_chunks:
+            weight_embedding.append((embedding_chunks, 1))
+        if hyde_embedding_chunks:
+            weight_embedding.append((hyde_embedding_chunks, 1))
+
+        if not weight_embedding:
+            logger.info("【node_rrf】所有召回通道均为空，返回空结果")
+            return {"rrf_chunks": []}
 
 
 
