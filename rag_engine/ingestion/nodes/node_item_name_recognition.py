@@ -53,7 +53,26 @@ class NodeItemNameRecognition(NodeBase):
         ]
 
         response = llm.invoke(messages)
-        item_name = json.loads(response.content).get("item_name", "")
+        content = response.content.strip()
+
+        if not content:
+            raise ValueError("LLM 返回内容为空")
+
+        if content.startswith("```json"):
+            content = content[7:-3]
+        elif content.startswith("```"):
+            content = content[3:-3]
+
+        content = content.strip()
+
+        try:
+            result = json.loads(content)
+        except json.JSONDecodeError as e:
+            raise ValueError(
+                f"LLM 返回内容不是合法 JSON: {content!r}"
+            ) from e
+
+        item_name = result.get("item_name", "")
         item_name = item_name.replace("\n", "").replace(" ", "").replace("\t", "")
 
         if not item_name:
