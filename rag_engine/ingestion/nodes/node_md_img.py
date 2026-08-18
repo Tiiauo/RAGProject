@@ -95,7 +95,7 @@ class NodeMDImg(NodeBase):
                 image_file["images_path"]
             )
 
-            url = f"http://{MinIoConfig.minio_endpoint}/{MinIoConfig.minio_bucket_name}/{image_file['file_name']}"
+            url = f"http://{MinIoConfig.minio_endpoint}/{MinIoConfig.minio_bucket_name}/{MinIoConfig.minio_img_dir}/{image_file['file_name']}"
             image_file["url"] = url
 
     def get_images_desc(self, file_name_list,  images_path_obj,md_content):

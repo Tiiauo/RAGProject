@@ -1,5 +1,7 @@
+import time
 from collections import defaultdict
-from typing import Dict, List
+from queue import Queue
+from typing import Dict, List, Any
 
 # ---------------------------
 # 内存态任务追踪（单进程）
@@ -164,7 +166,7 @@ def get_node_durations(task_id: str) -> Dict[str, float]:
     """获取所有节点的耗时"""
     return dict(_tasks_duration.get(task_id, {}))
 
-def get_task_info(task_id: str) -> Dict[str, any]:
+def get_task_info(task_id: str) -> Dict[str, Any]:
     """
     获取任务的全局信息（状态 + 运行中节点 + 已完成节点）
     :param task_id: 任务ID
@@ -176,3 +178,23 @@ def get_task_info(task_id: str) -> Dict[str, any]:
         "done_list": get_done_task_list(task_id),
         "durations": get_node_durations(task_id)
     }
+
+
+
+queue_dict: Dict[str, Queue] = {}
+
+def create_queue(task_id: str):
+    if not queue_dict.get(task_id):
+        queue_dict[task_id] = Queue()
+
+def put_data(task_id,event, data):
+    while not queue_dict.get(task_id):
+        time.sleep(1)
+    q = queue_dict.get(task_id)
+    q.put({"event":event,"data":data})
+
+def get_data(task_id: str):
+    while not queue_dict.get(task_id):
+        time.sleep(1)
+    q = queue_dict.get(task_id)
+    return q.get()

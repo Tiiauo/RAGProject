@@ -5,6 +5,7 @@
 """
 from abc import ABC, abstractmethod
 
+from rag_engine.infrastructure.task_utils import add_running_task, put_data, get_task_info, add_done_task
 from rag_engine.retrieval.state import QueryGraphState
 from rag_engine.infrastructure.logger import logger
 
@@ -20,14 +21,23 @@ class NodeBase(ABC):
         if self.name == "node_base":
             raise ValueError(f"{self.__class__.__name__} 必须设置 name 属性")
 
+
     def __call__(self, state: QueryGraphState):
         """
         节点执行入口
         """
         try:
             logger.info(f"{self.name} 开始执行...")
+            task_id = state.get("task_id")
+            add_running_task(task_id, self.name)
+            put_data(task_id,"progress",get_task_info(task_id))
+
 
             result = self.process(state)
+
+            add_done_task(task_id, self.name)
+            put_data(task_id, "progress", get_task_info(task_id))
+
 
             logger.info(f"{self.name} 结束执行...")
 

@@ -29,7 +29,7 @@ class QueryMainGraphRunner:
         self.builder.add_node(NodeSearchEmbedding.name, NodeSearchEmbedding())
         self.builder.add_node(NodeRrf.name, NodeRrf())
         self.builder.add_node(NodeRerank.name, NodeRerank())
-        self.builder.add_node(NodeAnswerOutput.name, NodeAnswerOutput())
+        self.builder.add_node(NodeAnswerOutput.name, NodeAnswerOutput(self.history_repo))
 
     def add_edges(self):
         self.builder.set_entry_point(NodeItemNameConfirm.name)

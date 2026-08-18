@@ -44,7 +44,7 @@ class ChatHistoryRepository:
         cursor = self.collection.find({"session_id": session_id}).sort("ts", -1).limit(limit)
         return list(cursor)
 
-    def add_or_update_history(self,session_id,role,text,rewritten_query=None,item_names=None,ts=None,_id=None):
+    def add_or_update_history(self,session_id,role,text,rewritten_query=None,item_names=None,img_url=None,ts=None,_id=None):
         data = {
             "session_id": session_id,
             "role": role,
@@ -55,6 +55,9 @@ class ChatHistoryRepository:
 
         if item_names is not None:
             data["item_names"] = item_names
+
+        if img_url is not None:
+            data["img_url"] = img_url
 
         if _id is None:
             # 新增时自动生成时间
