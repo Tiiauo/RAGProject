@@ -1,6 +1,6 @@
 # RAGProject
 
-一个使用 **LangGraph** 编排的 RAG（Retrieval-Augmented Generation，检索增强生成）项目。当前已形成知识入库、知识检索和文件上传服务三部分：入库链路可以处理 PDF/Markdown 并写入 Milvus；检索链路已经完成主体确认、多路召回、RRF 和精排，最终答案生成仍待实现。
+一个使用 **LangGraph** 编排的 RAG（Retrieval-Augmented Generation，检索增强生成）项目。当前版本的主要功能已基本完成：支持 PDF/Markdown 知识入库、混合向量检索、Web 搜索、RRF 融合、Qwen3-Rerank 精排、流式答案生成，以及配套的导入和问答页面。
 
 ## 当前进度
 
@@ -8,11 +8,11 @@
 | --- | --- |
 | 知识入库 Graph | 7 个节点均已实现，可完成 PDF/Markdown 处理、向量化以及 Milvus 写入 |
 | 文件导入服务 | 已提供 FastAPI 上传、后台入库、进度查询接口和本地上传页面 |
-| 知识检索 Graph | 已完成主体确认、普通检索、HyDE、Web 搜索、RRF 和 Qwen3-Rerank 精排 |
-| 会话与任务状态 | MongoDB 会话历史已接入；入库节点进度和耗时采用进程内存记录 |
-| 最终答案生成 | `NodeAnswerOutput` 仍为占位实现，当前不能生成完整 RAG 答案 |
+| 知识检索 Graph | 7 个节点均已实现，已完成主体确认、多路召回、RRF、精排和答案生成 |
+| 问答服务 | 已提供查询、SSE 流式输出、历史查询/清理接口和聊天页面 |
+| 会话与任务状态 | MongoDB 保存会话历史；进程内任务队列推送节点进度、答案增量和图片结果 |
 
-> 当前入库链路已具备完整业务实现；检索链路可运行到 `reranked_docs`，但还不会根据精排结果组装上下文并生成最终答案。
+> 当前项目按现有需求已形成完整闭环，不再规划新增业务功能。README 中的注意事项描述的是当前运行边界，不代表后续功能清单。
 
 ## 总体架构
 
@@ -25,13 +25,16 @@ flowchart LR
     Ingestion --> ItemDB[("Milvus 主体 Collection")]
     Ingestion --> ChunkDB[("Milvus 切片 Collection")]
 
-    Query["用户问题"] --> Retrieval["知识检索 Graph"]
+    Chat["聊天页面"] --> QueryAPI["FastAPI 问答服务"]
+    QueryAPI --> Retrieval["知识检索 Graph"]
     Mongo[("MongoDB 会话历史")] <--> Retrieval
     ItemDB --> Retrieval
     ChunkDB --> Retrieval
     Tavily["Tavily Web Search"] --> Retrieval
     Retrieval --> Rerank["Qwen3-Rerank"]
-    Rerank --> Answer["最终答案生成（待实现）"]
+    Rerank --> Answer["LLM 流式答案与图片"]
+    Answer --> QueryAPI
+    QueryAPI -->|SSE| Chat
 ```
 
 ## 知识入库 Graph
@@ -144,9 +147,9 @@ D:\RAGProjectData\
 
 ```mermaid
 flowchart TD
-    Start["session_id + original_query"] --> Item["NodeItemNameConfirm：历史、主体确认、问题改写"]
+    Start["task_id + session_id + original_query"] --> Item["NodeItemNameConfirm：历史、主体确认、问题改写"]
     Item --> Decision{"是否已生成主体确认提示？"}
-    Decision -->|是| Answer["NodeAnswerOutput：待实现"]
+    Decision -->|是| Answer["NodeAnswerOutput：流式答案与图片输出"]
     Decision -->|否| Web["NodeWebSearchMcp：Tavily"]
     Decision -->|否| Vector["NodeSearchEmbedding：普通混合检索"]
     Decision -->|否| HyDE["NodeSearchEmbeddingHyde：HyDE 混合检索"]
@@ -168,7 +171,7 @@ flowchart TD
 | `NodeSearchEmbeddingHyde` | LLM 生成 HyDE 文本后执行混合检索 | 已实现 |
 | `NodeRrf` | 以 `K=60` 等权融合普通检索与 HyDE，返回 Top 10 | 已实现 |
 | `NodeRerank` | 合并本地 RRF 与 Web 文档，调用 DashScope `qwen3-rerank` 精排 | 已实现 |
-| `NodeAnswerOutput` | 组装上下文并生成最终答案 | 待实现 |
+| `NodeAnswerOutput` | 组装检索上下文，流式生成答案、收集图片并保存助手消息 | 已实现 |
 
 ### 主体确认与召回
 
@@ -189,7 +192,17 @@ flowchart TD
 - 绝对差值：`RERANK_GAP_ABS=0.15`
 - 相对差值：`RERANK_GAP_RATIO=0.2`
 
-精排结果写入 `reranked_docs`。下一阶段需要由 `NodeAnswerOutput` 使用这些文档生成带引用的最终回答，并持久化助手消息。
+精排结果写入 `reranked_docs`，随后交给答案节点生成最终回答。
+
+### 答案生成与流式输出
+
+`NodeAnswerOutput` 将精排文档的来源、URL、标题和正文整理为参考上下文，并结合主体名称、改写后的问题和会话信息调用通用 LLM：
+
+- LLM 输出通过 `delta` 事件逐段写入任务队列，由 SSE 实时推送到聊天页面。
+- 从精排文档中提取 Markdown 图片 URL，去重后通过 `final` 事件返回。
+- 完整答案、改写问题、主体名称和图片地址写入 MongoDB 会话历史。
+- 主体无法自动确认时，直接通过 `final` 事件返回确认提示，不再执行后续召回。
+- 查询节点执行期间通过 `progress` 事件推送运行中节点、已完成节点和任务状态。
 
 ## 文件导入服务
 
@@ -209,6 +222,28 @@ uv run uvicorn rag_engine.web.api.ingestion_service:app --host 0.0.0.0 --port 80
 上传页面位于 `rag_engine/web/page/import.html`，当前固定请求 `http://127.0.0.1:8000`。服务允许跨域访问，但不会自动托管该 HTML，需要单独在浏览器中打开或交由静态文件服务提供。
 
 当前上传文件保存在代码内固定的 `D:\Learn_AI\RAGProjectData\YYYYMMDD` 目录，原文件同时备份到 MinIO 的 `upload_file/YYYYMMDD/{task_id}/{filename}`。任务状态存放在当前 Python 进程内，服务重启后会丢失，多个 Worker 之间也不会共享。
+
+## 知识问答服务
+
+服务入口：`rag_engine/web/api/retrieval_service.py`
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/health` | 检查问答 API 是否运行 |
+| `POST` | `/query` | 接收 `query` 和 `session_id`，创建后台查询任务并返回 `task_id` |
+| `GET` | `/stream/{task_id}` | 使用 SSE 推送 `progress`、`delta` 和 `final` 事件 |
+| `GET` | `/history/{session_id}` | 获取当前会话最近的历史消息 |
+| `DELETE` | `/history/{session_id}` | 清空当前会话历史 |
+
+启动服务：
+
+```powershell
+uv run uvicorn rag_engine.web.api.retrieval_service:app --host 0.0.0.0 --port 8001
+```
+
+聊天页面位于 `rag_engine/web/page/chat.html`，使用浏览器本地存储维护 `session_id`，当前固定请求 `http://127.0.0.1:8001`。页面支持历史消息加载、会话清空、节点进度展示、流式文字渲染和答案图片展示。问答服务允许跨域访问，但不会自动托管该 HTML。
+
+查询任务的状态和 SSE 数据队列均保存在当前 Python 进程内，因此问答服务应使用单 Worker 运行；进程重启后未完成任务和队列数据会丢失。
 
 ## 项目结构
 
@@ -247,9 +282,11 @@ RAGProject/
     │   └── nodes/
     └── web/
         ├── api/
-        │   └── ingestion_service.py
+        │   ├── ingestion_service.py
+        │   └── retrieval_service.py
         └── page/
-            └── import.html
+            ├── import.html
+            └── chat.html
 ```
 
 ## 环境要求
@@ -318,9 +355,16 @@ result = ImportMainGraphRunner.create_and_run(state)
 ### 直接运行检索 Graph
 
 ```python
+from uuid import uuid4
+
+from rag_engine.infrastructure.task_utils import create_queue
 from rag_engine.retrieval.main_query_graph import QueryMainGraphRunner
 
+task_id = str(uuid4())
+create_queue(task_id)
+
 state = {
+    "task_id": task_id,
     "session_id": "session-001",
     "original_query": "HAK180 烫金机如何使用？",
 }
@@ -328,9 +372,9 @@ state = {
 result = QueryMainGraphRunner.create_and_run(state)
 ```
 
-检索 Runner 初始化时会连接 MongoDB；完整链路还需要通用 LLM、BGE-M3、Milvus、Tavily 和 Qwen3-Rerank。当前返回值可包含 `reranked_docs`，但在答案节点完成前不能作为最终问答接口使用。
+检索 Runner 初始化时会连接 MongoDB；完整链路还需要通用 LLM、BGE-M3、Milvus、Tavily 和 Qwen3-Rerank。查询节点会向任务队列写入进度和答案事件，因此直接调用前必须先为 `task_id` 创建队列。实际交互建议使用问答 API 和 SSE 接口。
 
-## Roadmap
+## 已完成功能
 
 - [x] 建立 PDF/Markdown 知识入库 Graph
 - [x] 接入 MinerU、视觉模型、MinIO、BGE-M3 和 Milvus
@@ -339,14 +383,11 @@ result = QueryMainGraphRunner.create_and_run(state)
 - [x] 实现主体确认、问题改写、普通检索、HyDE 和 Tavily Web 搜索
 - [x] 对齐检索 State 字段并实现本地双路 RRF
 - [x] 接入 DashScope Qwen3-Rerank，并合并本地与 Web 结果
+- [x] 实现基于检索上下文的流式答案生成、图片提取和助手消息持久化
 - [x] 提供文件上传、后台入库、进度查询 API 和上传页面
-- [ ] 实现带引用的最终答案生成及助手消息持久化
-- [ ] 提供正式的查询 API
-- [ ] 将上传目录、服务地址和排序阈值改为可配置项
-- [ ] 将任务状态改为可持久化、支持多 Worker 的存储
-- [ ] 完善配置校验、超时重试和失败原因返回
-- [ ] 改进 MinIO 对象隔离、访问控制和图片 URL 生成
-- [ ] 完善 Milvus 更新过程的原子性
+- [x] 提供查询、SSE 流式输出、历史管理 API 和聊天页面
+
+当前项目已按既定需求完成。
 
 ## 技术栈
 
@@ -359,7 +400,7 @@ result = QueryMainGraphRunner.create_and_run(state)
 - **Tavily**：Web 搜索
 - **DashScope Qwen3-Rerank**：候选文档精排
 - **MinIO**：图片与原始上传文件存储
-- **FastAPI / Uvicorn**：文件导入接口
+- **FastAPI / Uvicorn / SSE**：文件导入、知识问答与流式输出接口
 - **PyTorch / TorchVision**：本地向量模型运行
 - **uv**：依赖与环境管理
 
@@ -367,9 +408,10 @@ result = QueryMainGraphRunner.create_and_run(state)
 
 - MinIO 客户端当前固定使用非 TLS 连接，并将 Bucket 设置为公开读取；生产环境应改用 HTTPS、私有 Bucket 和签名 URL。
 - 图片节点每次会清理整个 `MINIO_IMG_DIR` 前缀，不按文档或 `task_id` 隔离，连续导入可能删除此前文档的图片。
-- 图片实际上传到 `MINIO_IMG_DIR/{filename}`，但当前生成的公开 URL 未包含该前缀，需要在正式使用前统一对象路径与 URL。
+- 图片上传路径和公开 URL 均包含 `MINIO_IMG_DIR/{filename}`。
 - PDF 解析会覆盖 `local_dir` 下同名文件的 ZIP 和解压目录。
 - Milvus 主体与切片更新采用“先删后插”，不是事务；插入失败时可能暂时丢失旧数据。
 - `/upload` 当前未限制文件扩展名，非 PDF/Markdown 文件会在后台入库阶段失败。
 - 后台任务捕获异常后只更新为 `failed`，当前状态接口不会返回具体错误原因。
-- 检索答案节点尚未实现；主体不明确时的确认提示可以返回，但完整 RAG 答案仍不可用。
+- 导入和问答服务的任务状态均保存在进程内存中，不适合多 Worker 共享，也不会跨重启保留。
+- 上传目录以及两个前端页面的 API 地址当前为代码中的固定值，部署到其他机器时需要同步调整。
