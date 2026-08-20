@@ -571,7 +571,8 @@ details.progress {
 details.progress summary { color: var(--ink-soft); font-size: 10px; cursor: pointer; }
 .progress ul { margin: 9px 0 0 16px; padding: 0; }
 .progress li { margin: 5px 0; color: var(--ink-soft); font-size: 10px; }
-.answer-text { white-space: pre-wrap; }
+/* 答案是阅读区的主内容，适度加粗即可突出，不使用过重的标题字重。 */
+.answer-text { font-weight: 600; white-space: pre-wrap; }
 
 .answer-images {
     display: grid;
@@ -691,7 +692,12 @@ details.progress summary { color: var(--ink-soft); font-size: 10px; cursor: poin
     border-radius: 0;
 }
 
-.citation-list summary { color: var(--ink); font-size: 10px; cursor: pointer; }
+.citation-list summary {
+    color: var(--ink);
+    font-size: 10px;
+    font-weight: 500;
+    cursor: pointer;
+}
 
 .citation-list p {
     margin: 8px 0 0;
