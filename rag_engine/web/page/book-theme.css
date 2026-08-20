@@ -11,7 +11,6 @@
     --ink-soft: #656b70;
     --ink-faint: #939a9d;
     --rail: #171a20;
-    --rail-soft: #252931;
     --line: #cfd4cf;
     --line-dark: #aeb5af;
     --accent: #3156d3;
@@ -59,7 +58,7 @@ textarea:focus-visible,
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: 116px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     color: var(--ink);
     background: var(--surface);
     border: 0;
@@ -71,119 +70,123 @@ textarea:focus-visible,
 
 .chat-page .app {
     /* 历史消息只能撑开内部消息区；显式压缩 Grid 行，避免内容把整张工作台顶出视口。 */
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: 76px minmax(0, 1fr);
     height: 100vh;
     min-height: 760px;
     overflow: hidden;
 }
 
-.import-page .app { min-height: 100vh; }
+.import-page .app {
+    grid-template-rows: 76px auto;
+    min-height: 100vh;
+}
 
-.portal-rail {
+.portal-nav {
     position: relative;
     z-index: 5;
+    min-width: 0;
     display: flex;
-    flex-direction: column;
-    min-height: 100%;
-    padding: 26px 14px 22px;
+    align-items: center;
+    gap: 44px;
+    padding: 0 42px;
     color: #eef0ed;
     background: var(--rail);
-    animation: rail-enter .5s cubic-bezier(.2, .8, .2, 1) both;
+    border-bottom: 1px solid #2e333c;
+    animation: nav-enter .4s cubic-bezier(.2, .8, .2, 1) both;
 }
 
-.import-page .portal-rail {
+.import-page .portal-nav {
     position: sticky;
     top: 0;
-    height: 100vh;
 }
 
-.rail-brand {
-    display: grid;
-    justify-items: center;
-    gap: 9px;
+.nav-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     color: #f6f7f4;
     text-decoration: none;
 }
 
-.rail-mark {
+.nav-mark {
     display: grid;
     place-items: center;
-    width: 48px;
-    height: 48px;
-    border: 1px solid rgba(255, 255, 255, .28);
+    width: 38px;
+    height: 38px;
     color: #fff;
     background: var(--accent);
-    font: 800 20px/1 var(--display);
-    letter-spacing: -.08em;
-    transition: transform .25s ease, background .25s ease;
+    font: 800 17px/1 var(--display);
+    transition: transform .2s ease, background .2s ease;
 }
 
-.rail-brand:hover .rail-mark {
+.nav-brand:hover .nav-mark {
     transform: rotate(-4deg);
     background: #3a62ed;
 }
 
-.rail-word {
-    color: #aeb4bc;
-    font-size: 9px;
+.nav-brand-copy strong {
+    display: block;
+    font-size: 13px;
+    letter-spacing: .06em;
+}
+
+.nav-brand-copy small {
+    display: block;
+    margin-top: 3px;
+    color: #89919b;
+    font-size: 7px;
     font-weight: 700;
-    letter-spacing: .18em;
+    letter-spacing: .16em;
 }
 
-.rail-nav {
-    display: grid;
-    gap: 4px;
-    margin-top: 76px;
+.top-nav {
+    align-self: stretch;
+    display: flex;
+    align-items: stretch;
+    gap: 30px;
 }
 
-.rail-nav a,
-.rail-nav > span {
+.top-nav a,
+.top-nav span {
     position: relative;
-    display: grid;
-    justify-items: center;
-    gap: 7px;
-    padding: 15px 4px 14px;
-    color: #8f969f;
+    display: flex;
+    align-items: center;
+    color: #9ba2ab;
     text-decoration: none;
-    border-left: 2px solid transparent;
-    transition: color .2s ease, background .2s ease, border-color .2s ease;
-}
-
-.rail-nav b {
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: .12em;
-}
-
-.rail-nav span {
     font-size: 11px;
     white-space: nowrap;
 }
 
-.rail-nav a:hover,
-.rail-nav .active {
-    color: #fff;
-    background: var(--rail-soft);
-    border-left-color: var(--accent);
+.top-nav a::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 2px;
+    background: var(--accent);
+    transform: scaleX(0);
+    transition: transform .2s ease;
 }
 
-.rail-nav .active b { color: #8fa7ff; }
-.rail-nav .disabled { cursor: not-allowed; opacity: .46; }
+.top-nav a:hover,
+.top-nav .active { color: #fff; }
 
-.rail-foot {
+.top-nav a:hover::after,
+.top-nav .active::after { transform: scaleX(1); }
+
+.top-nav .disabled { cursor: not-allowed; opacity: .45; }
+
+.nav-scope {
     display: flex;
     align-items: center;
-    justify-content: center;
     gap: 8px;
-    margin-top: auto;
-    color: #7f8790;
-    font-size: 8px;
-    font-weight: 700;
-    line-height: 1.45;
-    letter-spacing: .12em;
+    margin-left: auto;
+    color: #9ba2ab;
+    font-size: 9px;
 }
 
-.rail-foot i {
+.nav-scope i {
     width: 7px;
     height: 7px;
     border-radius: 50%;
@@ -201,7 +204,7 @@ textarea:focus-visible,
 
 .chat-desk {
     display: grid;
-    grid-template-rows: 150px minmax(0, 1fr);
+    grid-template-rows: 108px minmax(0, 1fr);
     height: 100%;
 }
 
@@ -210,6 +213,12 @@ textarea:focus-visible,
     padding: 28px 42px 25px;
     background: var(--surface);
 }
+
+/* 问答页是高频工作区，标题只承担定位作用，不占用正文阅读高度。 */
+.chat-page .desk-header { padding: 16px 42px 14px; }
+.chat-page .desk-kicker { margin-bottom: 8px; font-size: 8px; }
+.chat-page .desk-title-row h1 { font-size: 34px; line-height: .95; }
+.chat-page .desk-title-row p { margin-top: 6px; font-size: 10px; }
 
 .desk-kicker {
     margin: 0 0 17px;
@@ -286,33 +295,22 @@ textarea:focus-visible,
 .chat-stage {
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(240px, 28%) minmax(0, 1fr);
+    /* 固定窄栏让会话标题仍可辨认，同时把主要宽度留给长回答与引用。 */
+    grid-template-columns: 286px minmax(0, 1fr);
     border-top: 1px solid var(--line);
 }
 
-.prompt-margin {
-    position: relative;
+.session-panel {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    padding: 38px 34px 30px;
-    overflow: hidden;
+    min-height: 0;
+    padding: 28px 24px;
     background: var(--canvas);
     border-right: 1px solid var(--line);
 }
 
-.prompt-margin::after {
-    content: "";
-    position: absolute;
-    right: -65px;
-    bottom: 92px;
-    width: 180px;
-    height: 180px;
-    border: 1px solid rgba(49, 86, 211, .25);
-    border-radius: 50%;
-}
-
-.margin-index,
+.session-panel-head > span,
 .section-heading > span,
 .task-heading > span,
 .process-kicker {
@@ -322,52 +320,119 @@ textarea:focus-visible,
     letter-spacing: .17em;
 }
 
-.prompt-margin h2 {
-    margin: 26px 0 36px;
-    color: var(--ink);
-    font: 750 clamp(24px, 2.3vw, 36px)/1.08 var(--display);
-    letter-spacing: -.045em;
-}
-
-.prompt-examples {
-    position: relative;
-    z-index: 1;
+.session-panel-head {
     display: grid;
-    border-top: 1px solid var(--line-dark);
+    gap: 16px;
 }
 
-.prompt-examples p {
-    margin: 0;
-    padding: 13px 0;
-    color: var(--ink-soft);
-    border-bottom: 1px solid var(--line);
+.session-panel-head button {
+    width: 100%;
+    min-height: 42px;
+    padding: 0 14px;
+    color: #fff;
+    background: var(--accent);
+    border: 0;
     font-size: 11px;
-    line-height: 1.5;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+    transition: background .2s ease, transform .2s ease;
 }
 
-.prompt-examples b {
-    display: inline-block;
-    width: 42px;
+.session-panel-head button:hover {
+    background: var(--accent-dark);
+    transform: translateY(-1px);
+}
+
+.session-panel-head button:disabled {
+    opacity: .55;
+    cursor: wait;
+    transform: none;
+}
+
+.session-list-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 30px;
+    padding-bottom: 10px;
     color: var(--ink);
+    border-bottom: 1px solid var(--line-dark);
+    font-size: 10px;
+    font-weight: 700;
 }
 
-.scope-note {
+.session-list-label small {
+    color: var(--ink-faint);
+    font-size: 8px;
+    font-weight: 400;
+}
+
+.conversation-list {
+    min-height: 0;
+    margin: 0 -10px;
+    padding: 8px 10px 20px;
+    overflow-y: auto;
+    scrollbar-color: var(--line-dark) transparent;
+}
+
+.conversation-item {
     position: relative;
-    z-index: 1;
+    width: 100%;
     display: grid;
     gap: 5px;
-    margin-top: auto;
-    padding-top: 20px;
-    border-top: 1px solid var(--line-dark);
+    padding: 12px 10px 12px 15px;
+    color: var(--ink-soft);
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    cursor: pointer;
+    transition: color .2s ease, background .2s ease;
 }
 
-.scope-note span,
-.scope-note small { color: var(--ink-soft); font-size: 9px; }
+.conversation-item::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 2px;
+    background: var(--accent);
+    transform: scaleY(0);
+    transition: transform .2s ease;
+}
 
-.scope-note strong {
-    color: var(--accent);
-    font: 800 20px/1 var(--display);
-    letter-spacing: -.03em;
+.conversation-item:hover,
+.conversation-item.active {
+    color: var(--ink);
+    background: rgba(255, 255, 255, .58);
+}
+
+.conversation-item.active::before { transform: scaleY(1); }
+
+.conversation-item strong {
+    overflow: hidden;
+    font-size: 11px;
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.conversation-item small {
+    color: var(--ink-faint);
+    font-size: 8px;
+}
+
+.conversation-item:disabled { cursor: wait; opacity: .62; }
+
+.conversation-empty {
+    margin: 0;
+    padding: 18px 10px;
+    color: var(--ink-faint);
+    font-size: 9px;
+    line-height: 1.6;
 }
 
 .conversation-column {
@@ -719,7 +784,7 @@ details.progress summary { color: var(--ink-soft); font-size: 10px; cursor: poin
 .ingestion-stage {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 350px;
-    min-height: calc(100vh - 150px);
+    min-height: calc(100vh - 226px);
 }
 
 .drop-workspace {
@@ -1127,8 +1192,8 @@ details.progress summary { color: var(--ink-soft); font-size: 10px; cursor: poin
 
 /* 桌面缩放只收紧边距，不改变信息架构；本次不单独设计移动端。 */
 @media (max-width: 1180px) {
-    .chat-stage { grid-template-columns: 240px minmax(0, 1fr); }
-    .prompt-margin { padding-right: 24px; padding-left: 24px; }
+    .chat-stage { grid-template-columns: 250px minmax(0, 1fr); }
+    .session-panel { padding-right: 18px; padding-left: 18px; }
     .ingestion-stage { grid-template-columns: minmax(0, 1fr) 310px; }
     .drop-workspace { padding-right: 38px; padding-left: 38px; }
     .process-notes { padding-right: 28px; padding-left: 28px; }
@@ -1137,9 +1202,9 @@ details.progress summary { color: var(--ink-soft); font-size: 10px; cursor: poin
     .upload-spec { display: none; }
 }
 
-@keyframes rail-enter {
-    from { opacity: 0; transform: translateX(-18px); }
-    to { opacity: 1; transform: translateX(0); }
+@keyframes nav-enter {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes desk-enter {

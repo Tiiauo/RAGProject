@@ -8,19 +8,19 @@
 </head>
 <body class="chat-page">
 <div class="app">
-    <!-- 功能轨道只保留可用入口；书籍目录按当前范围保留禁用状态。 -->
-    <aside class="portal-rail">
-        <a class="rail-brand" href="chat.html" aria-label="掌柜智库首页">
-            <span class="rail-mark" aria-hidden="true">掌</span>
-            <span class="rail-word">ZG LAB</span>
+    <!-- 顶部只保留真实功能入口；书籍目录继续作为未开放占位。 -->
+    <header class="portal-nav">
+        <a class="nav-brand" href="chat.html" aria-label="掌柜智库首页">
+            <span class="nav-mark" aria-hidden="true">掌</span>
+            <span class="nav-brand-copy"><strong>掌柜智库</strong><small>LOCAL BOOK INDEX</small></span>
         </a>
-        <nav class="rail-nav" aria-label="主要功能">
-            <a class="active" href="chat.html" aria-current="page"><b>01</b><span>书籍问答</span></a>
-            <a href="import.html"><b>02</b><span>资料导入</span></a>
-            <span class="disabled" aria-disabled="true" title="首期暂不开放"><b>03</b><span>书籍目录</span></span>
+        <nav class="top-nav" aria-label="主要功能">
+            <a class="active" href="chat.html" aria-current="page">书籍问答</a>
+            <a href="import.html">资料导入</a>
+            <span class="disabled" aria-disabled="true" title="首期暂不开放">书籍目录 · 待开放</span>
         </nav>
-        <div class="rail-foot"><i aria-hidden="true"></i><span>LOCAL<br>INDEX</span></div>
-    </aside>
+        <div class="nav-scope"><i aria-hidden="true"></i><span>本地知识库</span></div>
+    </header>
 
     <main class="chat-desk">
         <header class="desk-header">
@@ -38,19 +38,13 @@
         </header>
 
         <div class="chat-stage">
-            <aside class="prompt-margin" aria-label="提问提示">
-                <span class="margin-index">ASK / TRACE</span>
-                <h2>从书名、主题<br>或一个问题开始</h2>
-                <div class="prompt-examples">
-                    <p><b>推荐</b>适合入门的科幻小说</p>
-                    <p><b>详情</b>《三体》的作者与简介</p>
-                    <p><b>内容</b>比较两本书的核心观点</p>
+            <aside class="session-panel" aria-label="对话列表">
+                <div class="session-panel-head">
+                    <span>CONVERSATIONS</span>
+                    <button type="button" id="btnNewChat">＋ 开始新对话</button>
                 </div>
-                <div class="scope-note">
-                    <span>检索范围</span>
-                    <strong>TEXT + IMAGE</strong>
-                    <small>仅使用本地知识库资料</small>
-                </div>
+                <div class="session-list-label"><span>最近对话</span><small>保存在当前浏览器</small></div>
+                <div class="conversation-list" id="conversationList"></div>
             </aside>
 
             <section class="conversation-column" aria-label="书籍问答工作区">
@@ -88,16 +82,120 @@
     const sendBtn = document.getElementById('send');
     const btnClear = document.getElementById('btnClear');
     const apiPill = document.getElementById('apiPill');
+    const btnNewChat = document.getElementById('btnNewChat');
+    const conversationListEl = document.getElementById('conversationList');
 
-    // 创建会话: 从localStorage获取sessionId
-    // debugger
-    let sessionId = localStorage.getItem('kb_session_id');
-    // 不存在则创建
-    if (!sessionId) {
-        sessionId = 'sess-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-        //存入localStorage
-        localStorage.setItem('kb_session_id', sessionId);
+    const CONVERSATION_STORAGE_KEY = 'kb_conversations_v1';
+
+    function createSessionId() {
+        return 'sess-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
     }
+
+    function readConversationState() {
+        let items = [];
+        try {
+            const stored = JSON.parse(localStorage.getItem(CONVERSATION_STORAGE_KEY) || '[]');
+            if (Array.isArray(stored)) {
+                items = stored
+                    .filter(item => item && typeof item.id === 'string' && item.id)
+                    .map(item => ({
+                        id: item.id,
+                        title: String(item.title || '新对话'),
+                        updatedAt: Number(item.updatedAt) || Date.now(),
+                    }));
+            }
+        } catch (_) {
+            // 本地数据损坏时回退到旧 session_id，不影响服务端已有历史。
+        }
+
+        const legacySessionId = localStorage.getItem('kb_session_id');
+        if (legacySessionId && !items.some(item => item.id === legacySessionId)) {
+            items.unshift({id: legacySessionId, title: '当前对话', updatedAt: Date.now()});
+        }
+        if (!items.length) {
+            items.push({id: createSessionId(), title: '新对话', updatedAt: Date.now()});
+        }
+
+        const activeId = legacySessionId && items.some(item => item.id === legacySessionId)
+            ? legacySessionId
+            : items[0].id;
+        return {items, activeId};
+    }
+
+    const initialConversationState = readConversationState();
+    let conversations = initialConversationState.items;
+    let sessionId = initialConversationState.activeId;
+
+    function saveConversationState() {
+        localStorage.setItem('kb_session_id', sessionId);
+        localStorage.setItem(CONVERSATION_STORAGE_KEY, JSON.stringify(conversations));
+    }
+
+    function formatConversationTime(timestamp) {
+        const date = new Date(timestamp);
+        if (Number.isNaN(date.getTime())) return '';
+        return date.toLocaleString('zh-CN', {month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'});
+    }
+
+    function renderConversationList() {
+        conversationListEl.textContent = '';
+        if (!conversations.length) {
+            const empty = document.createElement('p');
+            empty.className = 'conversation-empty';
+            empty.textContent = '暂无对话，点击上方按钮开始。';
+            conversationListEl.appendChild(empty);
+            return;
+        }
+
+        for (const item of conversations) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'conversation-item' + (item.id === sessionId ? ' active' : '');
+            button.disabled = sendBtn.disabled;
+            button.dataset.sessionId = item.id;
+            if (item.id === sessionId) button.setAttribute('aria-current', 'true');
+
+            const title = document.createElement('strong');
+            title.textContent = item.title;
+            const time = document.createElement('small');
+            time.textContent = formatConversationTime(item.updatedAt);
+            button.append(title, time);
+            button.addEventListener('click', () => switchConversation(item.id));
+            conversationListEl.appendChild(button);
+        }
+    }
+
+    function titleFromQuery(text) {
+        const chars = Array.from(String(text || '').trim().replace(/\s+/g, ' '));
+        return chars.length > 18 ? chars.slice(0, 18).join('') + '…' : chars.join('');
+    }
+
+    function touchCurrentConversation(text) {
+        const current = conversations.find(item => item.id === sessionId);
+        if (!current) return;
+        if (current.title === '新对话' || current.title === '当前对话') {
+            current.title = titleFromQuery(text) || current.title;
+        }
+        current.updatedAt = Date.now();
+        conversations = [current, ...conversations.filter(item => item.id !== sessionId)];
+        saveConversationState();
+        renderConversationList();
+    }
+
+    function resetChatMessages() {
+        const nodes = Array.from(chatEl.querySelectorAll('.msg'));
+        for (let i = 1; i < nodes.length; i++) nodes[i].remove();
+        chatEl.scrollTop = 0;
+    }
+
+    function setQueryBusy(busy) {
+        sendBtn.disabled = busy;
+        btnNewChat.disabled = busy;
+        conversationListEl.querySelectorAll('button').forEach(button => button.disabled = busy);
+    }
+
+    saveConversationState();
+    renderConversationList();
 
     function scrollToBottom() {
         chatEl.scrollTop = chatEl.scrollHeight;
@@ -510,16 +608,16 @@
       }
     }
 
-    async function loadHistory() {
+    async function loadHistory(targetSessionId = sessionId) {
         try {
-            const res = await fetch(`${API_BASE}/history/${sessionId}`);
+            const res = await fetch(`${API_BASE}/history/${targetSessionId}`);
             if (!res.ok) return;
             const data = await res.json();
+            // 快速切换时丢弃旧请求，避免上一会话覆盖当前消息区。
+            if (targetSessionId !== sessionId) return;
             const items = Array.isArray(data.items) ? data.items : [];
+            resetChatMessages();
             if (items.length === 0) return;
-            // 保留首条欢迎消息，其余先清空再渲染历史
-            const nodes = Array.from(chatEl.querySelectorAll('.msg'));
-            for (let i = 1; i < nodes.length; i++) nodes[i].remove();
             for (const item of items) {
                 if (item.role === 'user') {
                     addUserMsgWithTime(item.text || '', item.ts);
@@ -527,18 +625,20 @@
                     addBotMsgWithTime(item);
                 }
             }
+            const firstUser = items.find(item => item.role === 'user' && item.text);
+            if (firstUser) touchCurrentConversation(firstUser.text);
             scrollToBottom();
         } catch (_) {
         }
     }
 
-    async function submitQuery(text) {
+    async function submitQuery(text, targetSessionId) {
         const res = await fetch(`${API_BASE}/query`, {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
                 query: text,
-                session_id: sessionId
+                session_id: targetSessionId
             })
         });
         if (!res.ok) {
@@ -551,13 +651,15 @@
     async function onSend() {
         const text = (inputEl.value || '').trim();
         if (!text) return;
+        const querySessionId = sessionId;
         inputEl.value = '';
+        touchCurrentConversation(text);
         addUserMsg(text);
         const botMsgEl = addBotMsgSkeleton();
-        sendBtn.disabled = true;
+        setQueryBusy(true);
 
         try {
-            const data = await submitQuery(text);
+            const data = await submitQuery(text, querySessionId);
 
             // 渲染初始状态
             renderProgress(botMsgEl, [], [], 'pending');
@@ -640,7 +742,7 @@
                 } catch (_) {
                 }
                 es.close();
-                sendBtn.disabled = false;
+                setQueryBusy(false);
             });
 
             es.addEventListener('error', (e) => {
@@ -659,7 +761,7 @@
                     renderAnswerWithImages(answerEl, rawAnswerText, []);
                 }
                 es.close();
-                sendBtn.disabled = false;
+                setQueryBusy(false);
             });
         } catch (e) {
             const bubble = botMsgEl.querySelector('.bubble');
@@ -667,11 +769,36 @@
             const typing = botMsgEl.querySelector('.typing');
             if (typing) typing.remove();
             bubble.innerHTML = `请求失败：${escapeHtml(e.message || e)}\n\n` + progress.outerHTML;
-            sendBtn.disabled = false;
+            setQueryBusy(false);
         }
     }
 
+    async function switchConversation(targetSessionId) {
+        if (sendBtn.disabled || targetSessionId === sessionId) return;
+        if (!conversations.some(item => item.id === targetSessionId)) return;
+        sessionId = targetSessionId;
+        inputEl.value = '';
+        saveConversationState();
+        renderConversationList();
+        resetChatMessages();
+        await loadHistory(targetSessionId);
+        inputEl.focus();
+    }
+
+    function startNewConversation() {
+        if (sendBtn.disabled) return;
+        const conversation = {id: createSessionId(), title: '新对话', updatedAt: Date.now()};
+        conversations.unshift(conversation);
+        sessionId = conversation.id;
+        inputEl.value = '';
+        saveConversationState();
+        renderConversationList();
+        resetChatMessages();
+        inputEl.focus();
+    }
+
     sendBtn.addEventListener('click', onSend);
+    btnNewChat.addEventListener('click', startNewConversation);
     inputEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
@@ -692,9 +819,7 @@
             alert('服务端清空失败，仅清空本地显示');
         }
 
-        // 清空除首条欢迎消息外的内容
-        const nodes = Array.from(chatEl.querySelectorAll('.msg'));
-        for (let i = 1; i < nodes.length; i++) nodes[i].remove();
+        resetChatMessages();
         scrollToBottom();
     });
 

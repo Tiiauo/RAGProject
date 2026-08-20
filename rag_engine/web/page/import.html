@@ -8,19 +8,19 @@
 </head>
 <body class="import-page">
 <div class="app">
-    <!-- 两个页面复用同一条功能轨道，避免用户在问答和导入之间重新定位。 -->
-    <aside class="portal-rail">
-        <a class="rail-brand" href="chat.html" aria-label="掌柜智库首页">
-            <span class="rail-mark" aria-hidden="true">掌</span>
-            <span class="rail-word">ZG LAB</span>
+    <!-- 两个页面复用顶部导航，避免功能轨道挤占工作区宽度。 -->
+    <header class="portal-nav">
+        <a class="nav-brand" href="chat.html" aria-label="掌柜智库首页">
+            <span class="nav-mark" aria-hidden="true">掌</span>
+            <span class="nav-brand-copy"><strong>掌柜智库</strong><small>LOCAL BOOK INDEX</small></span>
         </a>
-        <nav class="rail-nav" aria-label="主要功能">
-            <a href="chat.html"><b>01</b><span>书籍问答</span></a>
-            <a class="active" href="import.html" aria-current="page"><b>02</b><span>资料导入</span></a>
-            <span class="disabled" aria-disabled="true" title="首期暂不开放"><b>03</b><span>书籍目录</span></span>
+        <nav class="top-nav" aria-label="主要功能">
+            <a href="chat.html">书籍问答</a>
+            <a class="active" href="import.html" aria-current="page">资料导入</a>
+            <span class="disabled" aria-disabled="true" title="首期暂不开放">书籍目录 · 待开放</span>
         </nav>
-        <div class="rail-foot"><i aria-hidden="true"></i><span>LOCAL<br>INDEX</span></div>
-    </aside>
+        <div class="nav-scope"><i aria-hidden="true"></i><span>本地知识库</span></div>
+    </header>
 
     <main class="import-desk">
         <header class="desk-header">
