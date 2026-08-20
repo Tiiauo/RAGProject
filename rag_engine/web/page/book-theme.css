@@ -70,6 +70,8 @@ textarea:focus-visible,
 }
 
 .chat-page .app {
+    /* 历史消息只能撑开内部消息区；显式压缩 Grid 行，避免内容把整张工作台顶出视口。 */
+    grid-template-rows: minmax(0, 1fr);
     height: 100vh;
     min-height: 760px;
     overflow: hidden;
