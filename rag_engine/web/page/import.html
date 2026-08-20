@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>文件导入服务</title>
+    <title>掌柜智库 · 资料导入</title>
     <style>
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -403,21 +403,30 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="book-theme.css">
 </head>
-<body>
+<body class="import-page">
 
 <nav class="app-nav" aria-label="主要功能">
-    <a href="chat.html">书籍问答</a>
-    <a href="import.html" class="active" aria-current="page">资料导入</a>
-    <span class="disabled" aria-disabled="true" title="首期暂不开放">书籍目录 · 待开放</span>
+    <a class="nav-brand" href="chat.html"><span class="brand-seal" aria-hidden="true">掌</span>掌柜智库</a>
+    <div class="nav-links">
+        <a href="chat.html">书籍问答</a>
+        <a href="import.html" class="active" aria-current="page">资料导入</a>
+        <span class="disabled" aria-disabled="true" title="首期暂不开放">书籍目录 · 待开放</span>
+    </div>
 </nav>
 
 <div class="container">
-    <h1>📚 书籍资料导入</h1>
+    <header class="import-heading">
+        <p class="eyebrow">KNOWLEDGE INGESTION / 01</p>
+        <h1>书籍资料导入</h1>
+        <p class="page-intro">上传 PDF 或 Markdown，系统将识别书籍信息、章节层级和关联图片，并写入本地知识库。</p>
+    </header>
 
     <div class="upload-area" id="dropZone" onclick="document.getElementById('fileInput').click()">
-        <div class="upload-icon">☁️</div>
-        <div class="upload-text">点击或拖拽文本/图片书籍资料到此处（PDF/MD）</div>
+        <div class="upload-icon" aria-hidden="true">＋</div>
+        <div class="upload-text">点击选择，或将书籍资料拖到此处</div>
+        <p class="upload-note">单文件上传 · PDF / MD</p>
         <input type="file" id="fileInput" class="file-input"  accept=".pdf,.md">
     </div>
 
@@ -435,8 +444,9 @@
 
     dropZone.addEventListener('dragover', (e) => {
         e.preventDefault();
-        dropZone.style.borderColor = '#38bdf8';
-        dropZone.style.background = 'rgba(56, 189, 248, 0.1)';
+        // 与共享书刊主题保持一致，只改变视觉反馈，不触碰上传契约。
+        dropZone.style.borderColor = '#9d382b';
+        dropZone.style.background = '#28231f';
     });
 
     dropZone.addEventListener('dragleave', (e) => {
@@ -470,11 +480,11 @@
         text.textContent = Math.round(safePercentage) + '%';
 
         if (safePercentage >= 100) {
-            bar.style.background = 'linear-gradient(90deg, #10b981, #34d399)';
+            bar.style.background = '#356849';
         } else if (safePercentage < 10) {
-            bar.style.background = 'linear-gradient(90deg, #f59e0b, #fbbf24)';
+            bar.style.background = '#a46b28';
         } else {
-            bar.style.background = 'linear-gradient(90deg, #3b82f6, #60a5fa)';
+            bar.style.background = '#9d382b';
         }
     }
 
@@ -554,7 +564,7 @@
 
             const errLog = document.createElement('li');
             errLog.textContent = "❌ 网络请求失败或服务器异常";
-            errLog.style.color = "#ef4444";
+            errLog.style.color = "#a03b31";
             logListEl.appendChild(errLog);
         }
     }
@@ -677,7 +687,7 @@
                     const logListEl = itemEl.querySelector('.log-list');
                     const errLog = document.createElement('li');
                     errLog.textContent = "❌ 工作流执行失败中止";
-                    errLog.style.color = "#ef4444";
+                    errLog.style.color = "#a03b31";
                     logListEl.appendChild(errLog);
 
                 } else if (data.status === 'processing') {
