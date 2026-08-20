@@ -610,6 +610,32 @@ details.progress summary { color: var(--ink-soft); font-size: 10px; cursor: poin
     letter-spacing: .15em;
 }
 
+.citation-section > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    color: var(--accent);
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: .15em;
+    list-style: none;
+    cursor: pointer;
+}
+
+.citation-section > summary::-webkit-details-marker { display: none; }
+
+.citation-section > summary::after {
+    content: "展开 ＋";
+    color: var(--ink-soft);
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: .04em;
+}
+
+.citation-section[open] > summary::after { content: "折叠 −"; }
+.citation-section[open] > .citation-list { margin-top: 13px; }
+
 /* 书籍推荐是可点击对象，因此保留必要的交互边界。 */
 .book-cards {
     display: grid;

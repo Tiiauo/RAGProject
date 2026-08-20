@@ -459,7 +459,13 @@
 
         const citations = Array.isArray(result.citations) ? result.citations : [];
         if (citations.length) {
-            const section = appendResultSection(containerEl, '参考来源');
+            // 整组来源使用浏览器原生 details：默认折叠，并自动提供键盘操作与展开状态。
+            const section = document.createElement('details');
+            section.className = 'result-section citation-section';
+            const sectionSummary = document.createElement('summary');
+            sectionSummary.textContent = `参考来源（${citations.length}）`;
+            section.appendChild(sectionSummary);
+            containerEl.appendChild(section);
             const list = document.createElement('div');
             list.className = 'citation-list';
             for (const citation of citations) {
