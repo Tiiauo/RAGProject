@@ -182,6 +182,18 @@
         renderConversationList();
     }
 
+    function replaceConversationTitle(targetSessionId, modelTitle) {
+        const title = titleFromQuery(modelTitle);
+        const target = conversations.find(item => item.id === targetSessionId);
+        if (!title || !target) return;
+        // 首条消息只负责模型返回前的临时展示；final 到达后始终以最近十条历史的总结替换。
+        target.title = title;
+        target.updatedAt = Date.now();
+        conversations = [target, ...conversations.filter(item => item.id !== targetSessionId)];
+        saveConversationState();
+        renderConversationList();
+    }
+
     function resetChatMessages() {
         const nodes = Array.from(chatEl.querySelectorAll('.msg'));
         for (let i = 1; i < nodes.length; i++) nodes[i].remove();
@@ -745,6 +757,7 @@
                     // 优先使用 final 包里的完整 answer，否则回退到流式拼接的文本
                     const finalText = (d && typeof d.answer === 'string' && d.answer.trim().length > 0) ? d.answer : (rawAnswerText || answerEl.textContent || '');
                     renderStructuredAnswer(answerEl, {...d, answer: finalText});
+                    replaceConversationTitle(querySessionId, d.conversation_title);
                 } catch (_) {
                 }
                 es.close();

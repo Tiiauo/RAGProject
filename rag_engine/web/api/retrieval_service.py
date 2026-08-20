@@ -3,11 +3,15 @@ import uuid
 
 import uvicorn
 from fastapi import FastAPI, Path, Body, BackgroundTasks
+from langchain.chat_models import init_chat_model
 from pydantic import Field, BaseModel
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import StreamingResponse
 
-from rag_engine.infrastructure.mongo_client_tool import ChatHistoryRepository
+from rag_engine.config.config import LLMConfig
+from rag_engine.config.prompt import CONVERSATION_TITLE_SYSTEM_PROMPT, CONVERSATION_TITLE_TEMPLATE
+from rag_engine.infrastructure.logger import logger
+from rag_engine.infrastructure.mongo_client_tool import get_chat_history_repository
 from rag_engine.infrastructure.task_utils import get_data, update_task_status, TASK_STATUS_PROCESSING, \
     TASK_STATUS_COMPLETED, TASK_STATUS_FAILED, create_queue, put_data, get_task_info, cleanup_task
 from rag_engine.retrieval.main_query_graph import QueryMainGraphRunner
@@ -17,8 +21,6 @@ app = FastAPI(
     description="掌柜智库检索模块api接口服务",
     version="0.1.0",
 )
-
-repo = ChatHistoryRepository()
 
 app.add_middleware(
     CORSMiddleware,
@@ -34,6 +36,7 @@ async def health_check():
 
 @app.get("/history/{session_id}")
 async def get_history(session_id: str = Path(..., description="会话ID")):
+    repo = get_chat_history_repository()
     history_list = repo.get_recent_history(session_id)
     history_list = [
         {
@@ -48,6 +51,7 @@ async def get_history(session_id: str = Path(..., description="会话ID")):
 
 @app.delete("/history/{session_id}")
 async def delete_history(session_id: str = Path(..., description="会话ID")):
+    repo = get_chat_history_repository()
     repo.clear_history(session_id)
     return {"status": "success"}
 
@@ -55,6 +59,49 @@ async def delete_history(session_id: str = Path(..., description="会话ID")):
 class QueryParams(BaseModel):
     query: str = Field(..., description="查询问题")
     session_id: str = Field(..., description="会话ID")
+
+
+def _normalize_conversation_title(content) -> str:
+    """收紧模型输出，避免说明文字或超长标题直接进入页面。"""
+    lines = [line.strip() for line in str(content or "").splitlines() if line.strip()]
+    title = " ".join(lines[0].split()) if lines else ""
+    for prefix in ("会话标题：", "会话名称：", "标题："):
+        if title.startswith(prefix):
+            title = title[len(prefix):].strip()
+            break
+    title = title.strip("`#*\"'“”‘’。！!?？ ")
+    chars = list(title)
+    return "".join(chars[:18]) + ("…" if len(chars) > 18 else "")
+
+
+def generate_conversation_title(session_id: str) -> str:
+    """用本轮完成后的最近十条消息生成标题；失败由调用方降级处理。"""
+    repo = get_chat_history_repository()
+    history = repo.get_recent_history(session_id, limit=10)
+    if not history:
+        return ""
+    history_text = "\n".join(
+        f"{message.get('role', '')}: {message.get('text', '')}"
+        for message in reversed(history)
+        if message.get("text")
+    )
+    if not history_text:
+        return ""
+    llm = init_chat_model(
+        model=LLMConfig.model,
+        model_provider="openai",
+        api_key=LLMConfig.api_key,
+        base_url=LLMConfig.base_url,
+        temperature=LLMConfig.temperature,
+    )
+    response = llm.invoke([
+        {"role": "system", "content": CONVERSATION_TITLE_SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": CONVERSATION_TITLE_TEMPLATE.format(history=history_text),
+        },
+    ])
+    return _normalize_conversation_title(response.content)
 
 
 def run_query_graph(task_id, original_query, session_id):
@@ -71,10 +118,21 @@ def run_query_graph(task_id, original_query, session_id):
         update_task_status(task_id, TASK_STATUS_PROCESSING)
         put_data(task_id,"progress",get_task_info(task_id))
         result = QueryMainGraphRunner.create_and_run(init_state)
+        final_payload = dict(
+            result.get("structured_response")
+            or {"answer": result.get("answer", "")}
+        )
+        # 标题生成失败不能阻断已经完成的答案，前端会继续保留首条消息的临时标题。
+        try:
+            conversation_title = generate_conversation_title(session_id)
+            if conversation_title:
+                final_payload["conversation_title"] = conversation_title
+        except Exception as title_error:
+            logger.warning(f"会话标题生成失败，保留临时标题: {title_error}")
         update_task_status(task_id, TASK_STATUS_COMPLETED)
         put_data(task_id,"progress",get_task_info(task_id))
         # final 只在任务状态完成后由传输层发送，避免节点提前结束前端 SSE。
-        put_data(task_id, "final", result.get("structured_response") or {"answer": result.get("answer", "")})
+        put_data(task_id, "final", final_payload)
     except Exception as e:
         update_task_status(task_id, TASK_STATUS_FAILED)
         put_data(task_id,"progress",get_task_info(task_id))
