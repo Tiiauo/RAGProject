@@ -1,5 +1,4 @@
 import json
-import time
 import uuid
 
 import uvicorn
@@ -10,7 +9,7 @@ from starlette.responses import StreamingResponse
 
 from rag_engine.infrastructure.mongo_client_tool import ChatHistoryRepository
 from rag_engine.infrastructure.task_utils import get_data, update_task_status, TASK_STATUS_PROCESSING, \
-    TASK_STATUS_COMPLETED, TASK_STATUS_FAILED, create_queue, put_data, get_task_info
+    TASK_STATUS_COMPLETED, TASK_STATUS_FAILED, create_queue, put_data, get_task_info, cleanup_task
 from rag_engine.retrieval.main_query_graph import QueryMainGraphRunner
 
 app = FastAPI(
@@ -39,9 +38,11 @@ async def get_history(session_id: str = Path(..., description="会话ID")):
     history_list = [
         {
             **item,
-            "_id": str(item["_id"])
+            "_id": str(item["_id"]),
+            # 新字段统一叫 image_urls；旧聊天记录继续兼容 img_url。
+            "image_urls": item.get("image_urls", item.get("img_url", [])),
         }
-        for item in history_list
+        for item in reversed(history_list)
     ]
     return {"items": history_list}
 
@@ -69,13 +70,15 @@ def run_query_graph(task_id, original_query, session_id):
 
         update_task_status(task_id, TASK_STATUS_PROCESSING)
         put_data(task_id,"progress",get_task_info(task_id))
-        QueryMainGraphRunner.create_and_run(init_state)
+        result = QueryMainGraphRunner.create_and_run(init_state)
         update_task_status(task_id, TASK_STATUS_COMPLETED)
         put_data(task_id,"progress",get_task_info(task_id))
+        # final 只在任务状态完成后由传输层发送，避免节点提前结束前端 SSE。
+        put_data(task_id, "final", result.get("structured_response") or {"answer": result.get("answer", "")})
     except Exception as e:
         update_task_status(task_id, TASK_STATUS_FAILED)
         put_data(task_id,"progress",get_task_info(task_id))
-        raise e
+        put_data(task_id, "error", {"message": str(e) or "查询失败"})
 
 
 @app.post("/query")
@@ -90,11 +93,19 @@ async def query(background_tasks: BackgroundTasks,query_params: QueryParams = Bo
 
 
 def generate(task_id):
-    while True:
-        time.sleep(0.1)
-        item = get_data(task_id)
-        yield f"event: {item['event']}\n"
-        yield f"data: {json.dumps(item['data'], ensure_ascii=False)}\n\n"
+    item = {}
+    try:
+        while True:
+            # Queue.get 本身会阻塞等待，无需固定轮询 sleep。
+            item = get_data(task_id)
+            yield f"event: {item['event']}\n"
+            yield f"data: {json.dumps(item['data'], ensure_ascii=False)}\n\n"
+            if item["event"] in {"final", "error"}:
+                break
+    finally:
+        # ponytail: 客户端在任务处理中断开时保留任务；需要多进程/断线回收时再换 Redis 队列和 TTL。
+        if item.get("event") in {"final", "error"}:
+            cleanup_task(task_id)
 
 
 @app.get("/stream/{task_id}")

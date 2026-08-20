@@ -16,7 +16,7 @@ def text_rerank(query,texts,limit=10):
             documents=texts,
             top_n=limit,
             return_documents=False,
-            instruct="Given a web search query, retrieve relevant passages that answer the query."
+            instruct="Given a book knowledge query, retrieve relevant passages that answer the query."
         )
 
 

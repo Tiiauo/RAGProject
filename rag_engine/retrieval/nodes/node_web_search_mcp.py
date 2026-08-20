@@ -22,6 +22,8 @@ class NodeWebSearchMcp(NodeBase):
         :param state: 工作流状态对象
         :return: 更新后的状态对象
         """
+        if not TavilyConfig.enabled:
+            return {"web_search_docs": []}
         try:
             rewritten_query = state.get("rewritten_query")
             if not rewritten_query:

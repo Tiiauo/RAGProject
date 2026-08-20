@@ -1,7 +1,7 @@
 from typing import TypedDict
 
 
-class QueryGraphState(TypedDict):
+class QueryGraphState(TypedDict, total=False):
     """
     查询流程图状态
     包含整个查询流程中传递的所有数据。
@@ -27,6 +27,16 @@ class QueryGraphState(TypedDict):
     answer: str  # 最终生成的答案
 
     # 辅助信息
-    item_names: list[str]  # 提取出的商品名称
+    item_names: list[str]  # 兼容字段：当前书名或主体名称
     rewritten_query: str  # 改写后的问题
     history: list  # 历史对话记录
+    intent: str
+    content_types: list[str]
+    book_ids: list[str]
+    citations: list[dict]
+    images: list[dict]
+    recommendations: list[dict]
+    book_detail: dict | None
+    search_hits: list[dict]
+    structured_response: dict
+    source_scope: str

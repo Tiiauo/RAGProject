@@ -101,6 +101,23 @@
             align-items: center;
         }
 
+        .primary-nav {
+            display: flex;
+            gap: 6px;
+        }
+
+        .primary-nav a, .primary-nav span {
+            padding: 7px 10px;
+            border-radius: 8px;
+            color: var(--muted);
+            text-decoration: none;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+
+        .primary-nav .active { color: #e0f2fe; background: rgba(56, 189, 248, .14); }
+        .primary-nav .disabled { opacity: .45; cursor: not-allowed; }
+
         .pill {
             font-size: 12px;
             color: var(--muted);
@@ -262,6 +279,71 @@
             word-break: break-all;
         }
 
+        .result-section {
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px solid var(--border);
+        }
+
+        .result-section h4 {
+            margin: 0 0 8px;
+            font-size: 13px;
+            color: #bae6fd;
+        }
+
+        .book-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 8px;
+        }
+
+        .book-card, .book-detail {
+            padding: 10px;
+            border: 1px solid rgba(56, 189, 248, .2);
+            border-radius: 10px;
+            background: rgba(15, 23, 42, .45);
+        }
+
+        .book-card strong { display: block; margin-bottom: 4px; }
+        .book-card p, .book-detail p { margin: 4px 0; color: #cbd5e1; font-size: 12px; }
+
+        .book-card button {
+            margin-top: 7px;
+            border: 1px solid rgba(56, 189, 248, .35);
+            border-radius: 7px;
+            padding: 5px 8px;
+            color: #bae6fd;
+            background: rgba(56, 189, 248, .08);
+            cursor: pointer;
+        }
+
+        .citation-list details {
+            margin: 6px 0;
+            padding: 7px 9px;
+            border-radius: 8px;
+            background: rgba(15, 23, 42, .4);
+        }
+
+        .citation-list summary { cursor: pointer; color: #cbd5e1; font-size: 12px; }
+        .citation-list p { margin: 7px 0 0; color: var(--muted); font-size: 12px; white-space: pre-wrap; }
+
+        .structured-images {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 8px;
+        }
+
+        .structured-images figure { margin: 0; }
+        .structured-images img { width: 100%; max-height: 260px; object-fit: contain; border-radius: 9px; }
+        .structured-images figcaption { margin-top: 4px; color: var(--muted); font-size: 11px; }
+
+        @media (max-width: 760px) {
+            .brand { min-width: 0; }
+            .title span, .pill { display: none; }
+            .topbar { flex-wrap: wrap; }
+            .primary-nav { order: 3; width: 100%; }
+        }
+
         .typing {
             display: inline-flex;
             gap: 6px;
@@ -378,9 +460,14 @@
             </div>
             <div class="title">
                 <strong>掌柜智库</strong>
-                <span id="subTitle">在线 · 可查询知识库与联网信息</span>
+                <span id="subTitle">在线 · 本地书籍知识库</span>
             </div>
         </div>
+        <nav class="primary-nav" aria-label="主要功能">
+            <a href="chat.html" class="active" aria-current="page">书籍问答</a>
+            <a href="import.html">资料导入</a>
+            <span class="disabled" aria-disabled="true" title="首期暂不开放">书籍目录 · 待开放</span>
+        </nav>
         <div class="top-actions">
             <span class="pill" id="apiPill">API: 未连接</span>
             <button class="btn" id="btnClear">清空对话</button>
@@ -392,8 +479,8 @@
         <div class="msg bot">
             <div class="avatar bot">🤖</div>
             <div>
-                <div class="bubble">你好，我是掌柜智库客服。你可以直接提问，我会在“阶段进度”里展示处理过程。</div>
-                <div class="meta">提示：可以问“如何使用万用表测量电压？”</div>
+                <div class="bubble">你好，我是书籍知识助手。可以让我推荐书籍、查看书籍详情，或查询正文、读书笔记和 FAQ。</div>
+                <div class="meta">示例：“推荐几本科幻小说”“《三体》的主要内容是什么？”</div>
             </div>
         </div>
     </div>
@@ -619,6 +706,113 @@
         }
     }
 
+    function appendResultSection(containerEl, title) {
+        const section = document.createElement('section');
+        section.className = 'result-section';
+        const heading = document.createElement('h4');
+        heading.textContent = title;
+        section.appendChild(heading);
+        containerEl.appendChild(section);
+        return section;
+    }
+
+    function renderStructuredAnswer(containerEl, data) {
+        const result = data && typeof data === 'object' ? data : {};
+        const structuredImages = Array.isArray(result.images) ? result.images : [];
+        // 新响应由 image_id + citation_id 确定图片关系；旧历史仍回退到 image_urls。
+        renderAnswerWithImages(
+            containerEl,
+            result.answer || '',
+            structuredImages.length ? [] : (result.image_urls || [])
+        );
+
+        const recommendations = Array.isArray(result.recommendations) ? result.recommendations : [];
+        if (recommendations.length) {
+            const section = appendResultSection(containerEl, '推荐书籍');
+            const grid = document.createElement('div');
+            grid.className = 'book-cards';
+            for (const book of recommendations) {
+                const card = document.createElement('article');
+                card.className = 'book-card';
+                const title = document.createElement('strong');
+                title.textContent = book.book_title || '未命名书籍';
+                const author = document.createElement('p');
+                author.textContent = `作者：${(book.authors || []).join('、') || '未知'}`;
+                const reason = document.createElement('p');
+                reason.textContent = book.summary || book.reason || '';
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = '查看详情';
+                button.addEventListener('click', () => {
+                    inputEl.value = `请介绍《${book.book_title || ''}》`;
+                    inputEl.focus();
+                });
+                card.append(title, author, reason, button);
+                grid.appendChild(card);
+            }
+            section.appendChild(grid);
+        }
+
+        const detail = result.book_detail;
+        if (detail && typeof detail === 'object') {
+            const section = appendResultSection(containerEl, '书籍详情');
+            const card = document.createElement('div');
+            card.className = 'book-detail';
+            const fields = [
+                ['书名', detail.book_title],
+                ['作者', (detail.authors || []).join('、')],
+                ['出版社', detail.publisher],
+                ['出版日期', detail.publication_date],
+                ['ISBN', detail.isbn],
+                ['简介', detail.summary],
+            ];
+            for (const [label, value] of fields) {
+                if (!value) continue;
+                const line = document.createElement('p');
+                line.textContent = `${label}：${value}`;
+                card.appendChild(line);
+            }
+            section.appendChild(card);
+        }
+
+        const citations = Array.isArray(result.citations) ? result.citations : [];
+        if (citations.length) {
+            const section = appendResultSection(containerEl, '参考来源');
+            const list = document.createElement('div');
+            list.className = 'citation-list';
+            for (const citation of citations) {
+                const details = document.createElement('details');
+                const summary = document.createElement('summary');
+                const location = citation.chapter || citation.source_filename || citation.url || '';
+                summary.textContent = `[${citation.citation_id}] ${citation.book_title || '来源'}${location ? ` · ${location}` : ''}`;
+                const excerpt = document.createElement('p');
+                excerpt.textContent = citation.excerpt || '';
+                details.append(summary, excerpt);
+                list.appendChild(details);
+            }
+            section.appendChild(list);
+        }
+
+        if (structuredImages.length) {
+            const section = appendResultSection(containerEl, '关联图片');
+            const grid = document.createElement('div');
+            grid.className = 'structured-images';
+            for (const image of structuredImages) {
+                if (!image.url) continue;
+                const figure = document.createElement('figure');
+                const img = document.createElement('img');
+                img.loading = 'lazy';
+                img.src = normalizeUrl(image.url);
+                img.alt = image.description || '书籍关联图片';
+                const caption = document.createElement('figcaption');
+                caption.textContent = `${image.description || '关联图片'}${image.citation_id ? ` · [${image.citation_id}]` : ''}`;
+                figure.append(img, caption);
+                grid.appendChild(figure);
+            }
+            section.appendChild(grid);
+        }
+    }
+
     function addUserMsg(text) {
         const html = `
         <div class="msg user">
@@ -647,14 +841,14 @@
         scrollToBottom();
     }
 
-    function addBotMsgWithTime(text, ts, imageUrls) {
+    function addBotMsgWithTime(item) {
         const id = 'bot-his-' + Math.random().toString(36).slice(2);
         const html = `
         <div class="msg bot" id="${id}">
           <div class="avatar bot">🤖</div>
           <div>
             <div class="bubble"><div class="answer"></div></div>
-            <div class="meta">${formatTime(ts)}</div>
+            <div class="meta">${formatTime(item.ts)}</div>
           </div>
         </div>
       `;
@@ -662,7 +856,7 @@
         const el = document.getElementById(id);
         if (el) {
             const answerEl = el.querySelector('.answer');
-            renderAnswerWithImages(answerEl, text || '', imageUrls || []);
+            renderStructuredAnswer(answerEl, {...item, answer: item.text || ''});
         }
         scrollToBottom();
     }
@@ -746,7 +940,7 @@
                 if (item.role === 'user') {
                     addUserMsgWithTime(item.text || '', item.ts);
                 } else {
-                    addBotMsgWithTime(item.text || '', item.ts, item.image_urls || []);
+                    addBotMsgWithTime(item);
                 }
             }
             scrollToBottom();
@@ -802,12 +996,10 @@
                 try {
                     const d = JSON.parse(e.data || '{}');
                     renderProgress(botMsgEl, d.done_list, d.running_list, d.status);
-                    // 当进度状态已完成时，提前结束“...”等待态
+                    // completed 后仍等待唯一 final，避免用户在结构化结果到达前发起下一轮。
                     if (d && d.status === 'completed') {
                         const typing = botMsgEl.querySelector('.typing');
                         if (typing) typing.remove();
-                        // 防止后端未发送 final 导致按钮一直禁用
-                        sendBtn.disabled = false;
                     }
                 } catch (_) {
                 }
@@ -860,7 +1052,7 @@
                     const d = JSON.parse(e.data || '{}');
                     // 优先使用 final 包里的完整 answer，否则回退到流式拼接的文本
                     const finalText = (d && typeof d.answer === 'string' && d.answer.trim().length > 0) ? d.answer : (rawAnswerText || answerEl.textContent || '');
-                    renderAnswerWithImages(answerEl, finalText, d.image_urls || []);
+                    renderStructuredAnswer(answerEl, {...d, answer: finalText});
                 } catch (_) {
                 }
                 es.close();
@@ -875,7 +1067,7 @@
                 if (progress) progress.removeAttribute('open');
 
                 try {
-                    const msg = e && e.data ? (JSON.parse(e.data).error || 'SSE 连接中断/失败') : 'SSE 连接中断/失败';
+                    const msg = e && e.data ? (JSON.parse(e.data).message || 'SSE 连接中断/失败') : 'SSE 连接中断/失败';
                     rawAnswerText += `\n\n（错误：${msg}）`;
                     renderAnswerWithImages(answerEl, rawAnswerText, []);
                 } catch (_) {

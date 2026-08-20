@@ -1,233 +1,100 @@
-from rag_engine.config.config import RERANK_MAX_TOPK, RERANK_MIN_TOPK, RERANK_GAP_ABS, RERANK_GAP_RATIO
+from rag_engine.config.config import RERANK_GAP_ABS, RERANK_GAP_RATIO, RERANK_MAX_TOPK, RERANK_MIN_TOPK
+from rag_engine.infrastructure.logger import logger
+from rag_engine.infrastructure.mongo_client_tool import get_book_repository
 from rag_engine.infrastructure.reranker_tool import text_rerank
-from rag_engine.infrastructure.to_json_format import to_json
 from rag_engine.retrieval.base import NodeBase
 from rag_engine.retrieval.state import QueryGraphState
-from rag_engine.infrastructure.logger import logger
 
 
 class NodeRerank(NodeBase):
-    """
-    节点功能：使用 Cross-Encoder 模型对 RRF 后的结果进行精确打分重排。
-    """
+    """对候选正文重排，同时保留书籍、章节、图片和引用元数据。"""
 
-    # 覆盖基类的 name 属性，标识节点名称
-    name: str = "node_rerank"
+    name = "node_rerank"
+
+    @staticmethod
+    def _cut_at_score_cliff(results: list[dict]) -> list[dict]:
+        """保留原断崖策略，但保护零分除法并限制上下界。"""
+        real_max = min(RERANK_MAX_TOPK, len(results))
+        real_min = min(RERANK_MIN_TOPK, len(results))
+        for index in range(real_min, real_max):
+            previous = results[index - 1]["score"]
+            current = results[index]["score"]
+            gap = abs(current - previous)
+            ratio = gap / (abs(previous) + 1e-6)
+            if gap > RERANK_GAP_ABS or ratio > RERANK_GAP_RATIO:
+                return results[:index]
+        return results[:real_max]
+
+    @staticmethod
+    def _recommendations(docs: list[dict]) -> list[dict]:
+        """每本书只取最高分证据，避免推荐列表被同一本书的多个章节占满。"""
+        best_by_book = {}
+        for doc in docs:
+            book_id = doc.get("book_id")
+            if book_id and book_id not in best_by_book:
+                best_by_book[book_id] = doc
+        if not best_by_book:
+            return []
+
+        books = get_book_repository().get_by_ids(list(best_by_book))
+        cards = []
+        for book in books:
+            evidence = best_by_book[book["book_id"]]
+            cards.append({
+                "book_id": book.get("book_id"),
+                "book_title": book.get("book_title"),
+                "authors": book.get("authors") or [],
+                "categories": book.get("categories") or [],
+                "tags": book.get("tags") or [],
+                "summary": book.get("summary") or "",
+                "reason": str(evidence.get("content") or "")[:180],
+                "score": evidence.get("rerank_score") or 0,
+            })
+        cards.sort(key=lambda item: item["score"], reverse=True)
+        return cards[:5]
 
     def process(self, state: QueryGraphState):
-        """
-        节点逻辑
-        :param state: 工作流状态对象
-        :return: 更新后的状态对象
-        """
-        rewritten_query = state.get("rewritten_query", "")
-        rrf_chunks = state.get("rrf_chunks", [])
-        web_search_docs = state.get("web_search_docs", [])
-        merge_docs = [
-            {
-                "title": doc.get("item_name") or doc.get("title", ""),
-                "content": doc.get("content", ""),
-                "url": doc.get("url", ""),
-                "source": doc.get("source", ""),
-            }
-            for doc in (rrf_chunks + web_search_docs)
-        ]
-
-        if not merge_docs:
+        candidates = (state.get("rrf_chunks") or []) + (state.get("web_search_docs") or [])
+        if not candidates:
             logger.info(f"【{self.name}】没有可用于重排的候选文档")
-            return {"reranked_docs": []}
+            return {"reranked_docs": [], "recommendations": []}
 
-        texts = [doc["content"] for doc in merge_docs]
-        rerank_res = text_rerank(rewritten_query, texts, len(merge_docs))
+        # 重排服务只需要文本；返回的 index 再映射到原对象，元数据不会被降维丢失。
+        texts = [str(doc.get("content") or "") for doc in candidates]
+        results = self._cut_at_score_cliff(
+            text_rerank(state.get("rewritten_query") or "", texts, len(texts))
+        )
+        reranked_docs = []
+        for result in results:
+            index = result.get("index")
+            if not isinstance(index, int) or not 0 <= index < len(candidates):
+                logger.warning(f"重排服务返回非法候选下标: {index}")
+                continue
+            reranked_docs.append({
+                **candidates[index],
+                "score": result["score"],
+                "rerank_score": result["score"],
+            })
 
-        # 断崖检测
-        real_max_topk = min(RERANK_MAX_TOPK, len(rerank_res))
-        real_min_topk = min(RERANK_MIN_TOPK, len(rerank_res))
-
-        for i in range(real_min_topk, real_max_topk):
-            gap_abs = abs(rerank_res[i]["score"] - rerank_res[i - 1]["score"])
-            gap_ratio = gap_abs / (rerank_res[i - 1]["score"] + 1e-6)
-            if gap_abs > RERANK_GAP_ABS or gap_ratio > RERANK_GAP_RATIO:
-                logger.info(f"【{self.name}】在第 {i} 个候选文档处检测到断崖")
-                rerank_res = rerank_res[:i]
-                break
-        else:
-            rerank_res = rerank_res[:real_max_topk]
-
-        reranked_docs = [
-            {
-                "title": merge_docs[item["index"]]["title"],
-                "content": merge_docs[item["index"]]["content"],
-                "url": merge_docs[item["index"]]["url"],
-                "source": merge_docs[item["index"]]["source"],
-                "score": item["score"],
-            }
-            for item in rerank_res
-        ]
-
-        return {
-            "reranked_docs": reranked_docs,
-        }
+        recommendations = (
+            self._recommendations(reranked_docs)
+            if state.get("intent") == "book_recommendation"
+            else []
+        )
+        return {"reranked_docs": reranked_docs, "recommendations": recommendations}
 
 
-if __name__ == '__main__':
-    init_state = {
-        "rewritten_query": " 请问hak180烫金机怎么使用？",
-        "rrf_chunks": [
-            {
-                "id": 468210727671273976,
-                "file_title": "hak180产品安全手册",
-                "title": "## HAK 180 烫金机",
-                "content": "## HAK 180 烫金机\n\n## HAK 180 烫金机\n\n产品安全手册（简体中文）\n\n感谢您购买 HAK 180 烫金机。\n\n在使用本设备之前，请先阅读本手册，包括所有预防措施。阅读本手册后，请妥善保管。\n\n有关使用本设备的更多信息，请参阅使用说明书，其可在兄弟 (中国)商业有限公司技术服务支持网站 http://www.95105369.com/Web/Manuals.aspx 上找到。建议您先通读使用说明书，再使用本设备。\n\n如需获得常见问题解答、故障排除和说明书，请访问\n\nhttp://www.95105369.com。\n\n对于本设备所有者不遵守本指南中规定的说明操作而导致的损害，Brother 不承担任何责任。",
-                "item_name": "HAK180烫金机",
-                "score": 0.03278688524590164,
-                "source": "local"
-            },
-            {
-                "id": 468210727671273977,
-                "file_title": "hak180产品安全手册",
-                "title": "## HAK 180 烫金机",
-                "content": "## HAK 180 烫金机\n\n•\t对于保养、调整或维修事宜，请联系 Brother 呼叫中心或您当地的Brother 经销商。\n\n•\t如果本设备工作不正常或发生任何错误，请关闭本设备，拔下所有电缆，然后联系 Brother 呼叫中心或您当地的 Brother 经销商。\n\n•\t本文档中提供的信息可能会随时更改，恕不另行通知。\n\n•\t严禁未经授权擅自复制或重制本文档的任何部分或全部内容。\n\n•\t请注意，对于使用通过本设备制作的产品造成的任何损坏或利润损失，或者故障、维修导致的数据消失或更改，或者第三方提出的任何索赔，我们不承担任何责任。",
-                "item_name": "HAK180烫金机",
-                "score": 0.031754032258064516,
-                "source": "local"
-            },
-            {
-                "id": 468210727671273980,
-                "file_title": "hak180产品安全手册",
-                "title": "## 设备",
-                "content": "## 设备\n\n•\t请勿尝试自行维修本设备。打开或拆下盖子可能使您接触到危险电压点以及带来其他风险，并且可能使您的保修失效。对于所有维修事宜，请联系 Brother 呼叫中心或您当地的 Brother 经销商。\n\n•\t请在以下环境使用本设备：温度保持在 10 °C 和 32 °C 之间，湿度保持在 20% 和 80% 之间，无冷凝。\n\n•\t请勿使本设备受到阳光直射、过热、接触明火、腐蚀性气体、湿气或灰尘。否则可能产生触电、短路或火灾的风险，从而导致损坏设备和/或导致设备无法运行。\n\n•\t请勿将设备放在加热器、空调、电风扇或水附近。",
-                "item_name": "HAK180烫金机",
-                "score": 0.031746031746031744,
-                "source": "local"
-            },
-            {
-                "id": 468210727671273984,
-                "file_title": "hak180产品安全手册",
-                "title": "## 设备",
-                "content": "## 设备\n\n![警示图示：禁止触摸打印机内部灰色高温区域（170°C/338°F），操作前需等待冷却，避免烫伤。](http://192.168.10.77:9000/knowledge-base/T1-hak180产品安全手册/f3349cded08d6686a93d0a81b9a64ec1e50d9a82cbb88541b37027f085813a15.jpg)\n儎⑟ഴḽ䆜઀ᛞ࠽व䀜᪮儎⑟Ⲻ䇴༽䜞ԬȾ",
-                "item_name": "HAK180烫金机",
-                "score": 0.03128054740957967,
-                "source": "local"
-            },
-            {
-                "id": 468210727671273995,
-                "file_title": "hak180产品安全手册",
-                "title": "## 设备",
-                "content": "## 设备\n## 设备\n\n如果遵守了操作说明进行操作，但是设备不能正确运行，请仅调整操作说明中涵盖的控制。错误调整其他控制可能导致损坏并且通常需要合格技术进行全面工作以将本设备恢复到正常操作。Brother不建议使用 Brother 正品烫金膜盒以外的其他品牌烫金膜盒。如果使用与本设备不兼容的耗材导致损坏本设备的任何零件，由此导致的任何维修可能不在保修范围内。\n",
-                "item_name": "HAK180烫金机",
-                "score": 0.03076923076923077,
-                "source": "local"
-            },
-            {
-                "id": 468210727671273989,
-                "file_title": "hak180产品安全手册",
-                "title": "## 设备",
-                "content": "## 设备\n\n## 设备\n\n•\t将本设备放置在平整、水平且稳定的表面上（如桌面），避免震动和冲击。\n\n•\t将本设备放置在通风良好的环境中。\n\n•\t为了防止人员受伤，请谨慎操作，避免将手指放置在图中所示的区域中。\n\n![禁止将手指伸入打印机内部齿轮或滚轴区域，以防夹伤。](http://192.168.10.77:9000/knowledge-base/T1-hak180产品安全手册/c61a7f4e923881679f747508ae309c39dc221685344b068009256b1b3a40cc00.jpg)",
-                "item_name": "HAK180烫金机",
-                "score": 0.03007688828584351,
-                "source": "local"
-            },
-            {
-                "id": 468210727671273993,
-                "file_title": "hak180产品安全手册",
-                "title": "## 为设备选择一个安全的位置",
-                "content": "## 为设备选择一个安全的位置\n\n![错误搬运方式（抓取进纸托盘和出纸盒）与正确搬运方式（双手托住设备底部两侧）对比示意图](http://192.168.10.77:9000/knowledge-base/T1-hak180产品安全手册/cc5ee1ac24ebb2707d40dc7a234a8b243f55f5bf08fabc683859be6fdf096ffa.jpg)\n确保本设备的任何部位均未伸出设备所在的桌面或支架。特别是当本设备位于桌面、支架等边缘时，请勿让出纸盒打开。确保本设备位于平整、水平且稳定的表面上，避免震动。不遵守这些预防措施可能导致设备跌落，从而导致用户的人身伤害以及设备严重损坏。",
-                "item_name": "HAK180烫金机",
-                "score": 0.029418126757516764,
-                "source": "local"
-            },
-            {
-                "id": 468210727671273990,
-                "file_title": "hak180产品安全手册",
-                "title": "## 设备",
-                "content": "## 设备\n\n![禁止将手指伸入设备进纸口或出纸口区域，以防夹伤。](http://192.168.10.77:9000/knowledge-base/T1-hak180产品安全手册/5067b2891ca4f761e2874921e0eb433aa742afbf38ca8dc509afecbf0aa6a6b5.jpg)",
-                "item_name": "HAK180烫金机",
-                "score": 0.029411764705882353,
-                "source": "local"
-            },
-            {
-                "id": 468210727671273979,
-                "file_title": "hak180产品安全手册",
-                "title": "## 设备",
-                "content": "## 设备\n\n## 设备\n\n•\t请先阅读这本手册，再尝试操作本设备或尝试进行任何维护。不按照这些说明操作可能会提高发生人员受伤或财产损坏（包括火灾、触电、烧伤或窒息所致）的风险。对于本设备所有者不遵守本指南中规定的说明操作而导致的损害，Brother 不承担任何责任。\n\n•\t请勿在未去除所有包装材料的情况下使用本设备，包括本设备内部的任何附加的包装材料。否则可能会产生火灾的风险。\n\n•\t请勿拆解本设备。拆解本设备可能会导致火灾或触电。",
-                "item_name": "HAK180烫金机",
-                "score": 0.015625,
-                "source": "local"
-            },
-            {
-                "id": 468210727671273975,
-                "file_title": "hak180产品安全手册",
-                "title": "No title",
-                "content": "![HAK 180烫金机产品安全手册封面上的条形码](http://192.168.10.77:9000/knowledge-base/T1-hak180产品安全手册/677a08ee041965bbbdb6b483d6c17d5aaa36a26b6dc96870a2019f0307b8616f.jpg)\nD01WD7001-00\n\nSCHN\n",
-                "item_name": "HAK180烫金机",
-                "score": 0.014492753623188406,
-                "source": "local"
-            }
-        ],
-        "web_search_docs": [
-            {
-                "title": "“金”色时代即将到来，Brother烫金机亮点抢鲜看 - 热点科技 - ITheat.com",
-                "url": "https://www.itheat.com/index.php/view/27209.html",
-                "content": "不仅如此，烫印流程也得到大幅简化。只需使用激光打印机在纸张上打印想要的内容，然后放入Brother HAK180烫金机，即可实现一键烫印，省去繁杂的软件编辑、电脑连接过程。液晶屏带来的可视化操作，也进一步简化了操作流程。\n\n无需制版\n\n纤毫毕现，优异的烫印效果\n\nBrother精研烫印技术，无论是纤细的线条，还是微小的字体，都能呈现清晰的烫印效果，帮您解决棱角、毛边、断线、模糊等恼人问题。同时，烫印的内容可以长期保存，即便是手指刮抠也不会掉色或脱落。\n\n纤毫毕现\n\n轻巧体积，搭配强大功能\n\nBrother HAK180烫金机体型纤巧，小型文印店也能随意摆放。同时，其具备用高效、稳定的进纸结构，轻松满足大批量、高效率的烫印需求。\n\nBrother HAK180烫金机还配备了“省膜模式”，高效烫印同时，还能够极大程度节约耗材，降低烫印成本。\n\n高速连续烫金\n\n全能选手，应用不同场景 [...] 全能选手，应用不同场景\n\nBrother HAK180烫金机可以广泛适用于各类场景，满足多种用户需求。在学校里，可使用HAK180烫金机打印奖状，进一步激励学子们再创佳绩；举办宴会、活动时，精美的邀请函、桌牌等皆可快速个性化烫印出来；餐馆、酒店可以根据需要轻松定制高档菜单，提升整体格调；适逢佳节，可以DIY制作高档专属红包、春联，为美好的祝福添一份诚意……\n\nBrother HAK180烫金机高速、高品质、定制化专属的烫印技术，即将开启个性定制化的“金”色时代。\n\n点个赞547\n\n微博微信Twitter\n\n声明类型：无需添加自主声明\n\n## 发表评论注册|登录\n\n### 热点资讯 [...] ## “金”色时代即将到来，Brother烫金机亮点抢鲜看\n\n供稿 / 2021-10-20 09:418796\n\n烫印工艺不仅可以提升产品的档次，也会增加产品的附加值，常常起到画龙点睛的作用。而随着技术及工艺的日益提升，人们对于数码文印领域也更加追求“速度”、“品质”和“专属定制”，力求产出更精致的印品。\n\nBrother即将推出的HAK180烫金机，融汇“便捷使用体验”和“精良烫印品质”于一身，以期为用户打造更优质的烫金产品。\n\n“多页连续烫金”，告别繁杂\n\nBrother的HAK180烫金机搭载“多页连续烫金”技术。当遇到需要持续烫金的需求时，可以告别一张张手送的烦杂流程，实现自动进纸烫金。同时，也广泛支持多种类纸张，帮助用户应对各式复杂情况。\n\n连续烫金\n\n“无版烫印”，便捷体验\n\n传统烫金机的制版工序不仅费时费工，而且徒增成本。Brother即将推出的HAK180烫金机，采用“无版烫金”技术，解决传统制版烫印工序繁琐、周期长的缺点，随时烫印，即时即取。",
-                "source": "web"
-            },
-            {
-                "title": "雅昌快讯&视频 | 艺术与科技联动 Brother烫金新品发布会举行-市场观察-雅昌艺术市场监测中心",
-                "url": "https://amma.artron.net/observation_shownews.php?newid=1105615",
-                "content": "通过现场艺术表演，向来宾展示了“无版烫金”技术。与传统需要制版的烫金机相比，Brother HAK180即使是非专业人员也能操作，大大降低了使用、培训成本。\n\n在发布会入口处的互动环节， 来宾将名片交给魔术师，通过现场巧手“点”金，在几秒内就可获得细节清晰升级版烫金名片。进一步向来宾传递了HAK180烫金机不被制版所限制，自由制作，随心烫金，立等可取的开创性设计理念。\n\n现场展示区\n\nHAK180烫金机简介：\n\nHAK180烫金机，集合了Brother始终坚持的高质量与高性价比的产品力，赋能HAK180烫金机“无版烫印”，“多页连续烫金”，“纤毫毕现品质呈现”多重创新技术，提升用户烫金体验，为高端文印与商务交流提供更优质解决方案。\n\n传统烫金制版工序繁杂，而兄弟(中国)全新推出的HAK180烫金机，采用“无版烫金”技术，解决传统烫印需要事先制版的限制，不仅降低私人定制成本，大幅提升工作效率，还能满足私人定制专属烫金服务需求，获得客户青睐。\n\n关于艺术家\n\n戴陈连\n\n艺术家、导演。1982年生于浙江绍兴。\n\n教 育 [...] 点击进入视频\n\n（雅昌艺术网讯）2021年12月23日，由兄弟(中国)商业有限公司（下文以兄弟(中国)代称）推出的烫金机HAK180在798艺术区 I DO空间举办了新品发布会，这场发布会以“引领鎏金岁月，创新成就JIN界”为主题。值得一提的是，发布会还特别以艺术秀的形式，与导演、表演艺术家戴陈连进行合作，在现场举办了一场别开生面的艺术秀表演。与此同时，还有一场线上多平台的直播，结合线下多地共享的双线联动发布会，全方位展示烫金之美。\n\nBrother HAK180烫金机新品发布会直播现场\n\nBrother HAK180烫金机新品发布会分会场现场\n\n随着文印市场产业发展与用户需求调整，行业呈需求精细化、多样化的趋势。正是基于行业快速发展前景，高端文印市场的需求正日益突显。\n\n为满足高端文印行业对于个性化烫金需求，解决传统烫金行业繁杂的制版工序，与高企的成本等痛点，兄弟(中国)此次推出的新一代烫金机HAK180，融汇“便捷使用”和“精品烫印”于一身，以创新产品开拓行业新领域。\n\nBrother HAK180烫金机新品发布会 现场艺术秀表演 [...] 而在现场的艺术秀表演作品《金觥碧玉筹》，巧妙地展现了烫金机HAK180的独特之处。\n\n艺术家戴陈连\n\n艺术家戴陈连表示：“这次设计的灵感以Brother HAK180烫金机的物理结构为灵感，通过外形构造作为服装设计的蓝本，服装以金色布料、人造皮革、镭射材料经过多层拼接搭配，营造出具有烫金机金色质感的斗篷形外衣设计。建筑、舞蹈和肢体动作是这次时装设计展演的核心。几何是我设计的出发点，经过编排改造，建筑形状的运动姿态，我设计的目标是直线流体运动，服装的移动将呈现建筑物如何流动观看。纯金和镭射透明的色彩让人想起金色辉煌的古老文明和当代的融合，是烫金机和舞蹈、建筑之间的复合交互演出。”\n\n兄弟(中国)商业有限公司董事长、总裁：尹炳新先生\n\n除了此次在新品发布会上与艺术家戴陈连的合作。一直以来，兄弟(中国)就关注并支持年轻艺术家。去年的新品发布会，便与青年艺术家合作了一场互动的印刷装置艺术。\n\n展示区",
-                "source": "web"
-            },
-            {
-                "title": "Brother HAK180烫金机于第四届进博会震撼首发_产品_中国财经网",
-                "url": "https://www.fecn.net/tech/chanpin/2021/1108/1108254684254684.html",
-                "content": "此款机型还配备了“省膜模式”,极大程度地帮助用户节约耗材,降低烫印成本,也响应国家发展“资源节约型社会、环境友好型社会”的号召,为绿色环保事业贡献一份力量。\n\n全能选手,应用不同场景\n\nBrother HAK180烫金机可以广泛适用于各类工作和生活场景,满足多种用户的不同需求。比如,学校可使用HAK180烫金机打印奖状,激励学子们再创佳绩;婚礼或生日宴请、商务宴会等活动时,可快速大批量打印精美的邀请函;餐馆饭店等消费场所,可以轻松定制出高档的菜单;逢年过节,可以制作红包、春联,为美好的祝福增添喜庆;其他个性化的定制类烫金需求,在HAK180烫金机的强大功能帮助下,也能为您一一实现。\n\n进博会现场展示的烫金样品\n\nBrother HAK180烫金机高速、高品质、定制化专属的烫印技术,即将开启文印行业个性定制化的“金”色时代。 [...] 传统烫金机的制版工序费时费工,成本较高。而Brother的HAK180烫金机,采用“无版烫金”技术,解决传统烫印需要事先制版的限制,随时烫印,即时可取,大幅提升工作效率。\n\n不仅如此,烫印流程也得到大幅简化。只需在纸张介质上使用激光打印机打印好内容,再放入烫金机,即可实现一键烫印,省去繁杂的软件编辑、电脑连接过程。配备的10字符\\2行LCD液晶屏和硅胶按键,操作可视化的同时,也进一步简化了操作流程。\n\n一键烫印,简化操作流程\n\n纤毫毕现,优异的烫印效果\n\n即使烫印细小的文字, Brother也力争纤毫毕现。Brother精研烫印技术,杜绝棱角、毛边、断线、模糊等恼人问题。\n\n烫印效果清晰细腻\n\n在进博会上,专业观众和媒体都给予了HAK180烫金机高度关注,积极参与试用体验,对优异的烫金效果赞不绝口。\n\n轻巧体积,搭配强大功能\n\nBrother HAK180烫金机长宽高均不足40公分(384.2\\330.2\\356.2mm),轻巧的体积,让小型文印店也能轻松摆放。与之相应的是高效、稳定的进纸结构,可满足大批量、高效率的烫印需求。\n\nBrother HAK180烫金机现场展示图 [...] 首页\n 新闻\n 体育\n 产业\n 财经\n 时尚\n 科技\n 娱乐\n 更多 \n\n  游戏\n\n  法制\n\n  生活\n\n  地方\n\n注册\n\n登录\n\n中国财经网 > 科技 >产品 >正文\n\nBrother HAK180烫金机于第四届进博会震撼首发\n\n时间：2021-11-08\n\n来源:中国财经网\n\n跟贴 0 条\n\n2021年11月8日,在第四届中国国际进口博览会的现场,智能及高端装备展区 4.1 C3-002展位的Brother发布了HAK180烫金机,助力行业迈入“金”色时代。\n\nBrother HAK180烫金机发布会现场\n\n多页连续烫金,告别繁杂冗余\n\n此次Brother发布的烫金机,采用“多页连续烫金”技术,在处理大批量烫印需求时,告别一张张手送的繁杂流程,支持44张(90g/m2) 、12张(350g/m2)规格的各类纸张自动进纸烫金,稳定高效、轻松便捷地助您完成繁重任务。\n\nBrother HAK180烫金机采用“无版烫金”技术",
-                "source": "web"
-            },
-            {
-                "title": "使用说明书",
-                "url": "https://download.brother.com/welcome/doc101225/hak180_sch_ug_d.pdf",
-                "content": "HAK 180 在使用本设备之前，请务必阅读产品安全手册。 建议您阅读本“ 使用说明书“ 并将它放在方便的地方以供将来参考。 使用说明书 i 简介 重要提示 本文档的内容以及本产品的规格可能会有变化，恕不另行通知。 严禁未经授权擅自复制或重制本文档的任何部分或全部内容。 Brother 保留对本说明书中包含的规格和材料进行更改而不进行通知的权利，并且对于依赖提供的材料 （包括但不限于印刷以及与发布有关的其他错误）所导致的任何损害（包括间接损害）概不负责。 请注意，对于使用本产品或通过本产品制作的内容造成的任何损坏或利润损失，或者故障、维修或耗材导 致的数据消失或更改，或者第三方提出的任何索赔，我们不承担任何责任。 对于保养、调整或维修事宜，请联系 Brother 呼叫中心或您当地的 Brother 经销商。 如果本设备工作不正常或出现任何功能异常，请关闭本设备，拔下所有电源线，然后联系 Brother 呼叫中 心或您当地的 Brother 经销商。 在使用设备之前，请务必阅读设备随附的所有文档，以获得有关安全和正确操作的信息。 ©2021 Brother [...] ） 熄灭： 设备正常工作。 注释 当超过一分钟未操作设备或者未装入介质时，液晶显示屏背光灯将会熄灭。要点亮背光灯，请按设备操作 面板上的任何按键或装入介质。 1 2 3 6 3 3 3.1 打开设备包装并检查组件 包装盒中提供的组件： 1 烫金机 2 进纸托板 3 烫金膜盒支架（预安装） 4 产品安全手册/ 快速安装指南 5 电源线 注释 在使用本设备之前，请务必阅读产品安全手册。 使用本设备之前 0 4 1 2 5 3 使用本设备之前 7 3 3.2 去除保护材料 a 从包装盒中取出设备。 b 去除贴在出纸托板上的胶带。 c 去除进纸托板槽的保护材料，如图中所示。 d 打开前盖。 使用本设备之前 8 3 e 去除设备的固定胶带 1 和保护材料 2。 1 2 1 2 使用本设备之前 9 3 3.3 初始设置 3.3.1 连接设备并安装进纸托板和烫金膜盒 a 将附带提供的电源线连接到电源线接口 1 ，然后将电源线插头插入到 220 V-240 V 电源插座 2。 确保电源线插头完全插入到电源插座中。 重要事项 请务必使用随机附带的电源线。 b 安装进纸托板。 c 打开前盖。 2 1 [...] 11.2.1 开放源代码许可备注..............................................................................................................55 11.2.2 客户创作的设计侵犯版权.......................................................................................................55 11.2.3 不保证 HAK 180 的商业使用可获得利润...............................................................................55 1 1 1 感谢您购买 Brother HAK 180！阅读使用说明书将帮助您充分利用设备。 1.1 提示定义 在这份使用说明书中，使用了以下符号： 1.2 产品简介 HAK 180 是一款烫金机，它采用热定影技术将烫金膜转印到许多不同类型且已预先打印的介质上。该烫金机",
-                "source": "web"
-            },
-            {
-                "title": "搜索\"BrotherHAK180\"-再生时代",
-                "url": "https://www.rtmworld.cn/search/keyword/BrotherHAK180/sid=da39a3ee5e6b4b0d3255bfef95601890afd80709",
-                "content": "再生时代报道/Brother即将推出的HAK180烫金机，融汇“便捷使用体验”和“精良烫印品质”于一身，以期为用户打造更优质的烫金产品。据介绍，Brother的HAK180烫金机搭载“多页连续烫金”技术。当遇到需要持续烫金的需....\n\n\n\n## 行业资讯订阅\n\n请输入您的邮箱地址，我们将每周给您发送最新的业界资讯.\n\n [](\n 微博\n 领英\n 腾讯视频\n 头条 今日头条 [...] 第十九届珠海国际办公设备及耗材展览会\n 新闻\n  + 办公设备\n  + 办公耗材\n  + 市场观察\n  + 法律动态\n  + 展会资讯\n  + 企业资讯\n  + 3D打印\n 视频\n  + 商情观察室\n  + 本周有大事\n  + inTouch视频\n  + inTouch视频英文版\n 直播\n 热点\n  + 行业热点\n  + 市场调研\n  + 法律剖析\n  + 技术前沿\n  + 营销技巧\n  + 企业故事\n  + 3D打印\n 观点\n  + 轻松一刻\n  + 名家杂谈\n  + 市场观察\n  + 技术分析\n 出版物\n  + 行业目录\n  + 杂志;)\n    - 中文杂志\n    - 英文杂志\n    - 西语杂志\n    - 阿拉伯语杂志\n    - 俄语杂志\n  + 特刊\n 联系我们)\n  + 关于我们\n  + 联系我们\n\n 首页\n 搜索\n\n## 搜索 BrotherHAK180 的结果:\n\n 兄弟Brother用这款新机打造“金”色时代 办公设备\n\n  + 2021年10月26日\n\n  ### 兄弟Brother用这款新机打造“金”色时代 [...] 2026年08月12日 星期三\n\n 简体中文\n  + ENGLISH\n  + SPANISH\n\n# 再生时代 - 整合全球办公设备及耗材资源 再生时代 - 整合全球办公设备及耗材资源\n\n\n\n 首页\n 展会\n  + - 2026再生时代国际办公设备及耗材展览会（亚洲）\n\n      2026再生时代国际办公设备及耗材展览会（亚洲）\n    - 2026再生时代国际办公设备及耗材展览会（欧非中东）\n\n      2026再生时代国际办公设备及耗材展览会（欧非中东）\n    - 第二十届 RemaxWorld 珠海国际办公设备及耗材展览会\n\n      第二十届 RemaxWorld 珠海国际办公设备及耗材展览会\n    - 2026 ReWork 重新定义办公——湾区国际AI办公应用及办公空间展览会\n\n      2026 ReWork 重新定义办公——湾区国际AI办公应用及办公空间展览会\n    - 2025再生时代国际办公设备及耗材展览会（中东非）\n\n      2025再生时代国际办公设备及耗材展览会（中东非）\n    - 第十九届珠海国际办公设备及耗材展览会",
-                "source": "web"
-            },
-            {
-                "title": "“金”色时代即将到来,Brother烫金机亮点抢鲜看",
-                "url": "https://t.cj.sina.cn/articles/view/6715277916/19043025c00100vckn?from=tech&subch=internet",
-                "content": "Oct 19, 2021 — 不仅如此,烫印流程也得到大幅简化。只需使用激光打印机在纸张上打印想要的内容,然后放入Brother HAK180烫金机,即可实现一键烫印,省去繁杂的软件编辑、电脑",
-                "source": "web"
-            },
-            {
-                "title": "开启文印“金”色时代 兄弟烫金机HAK180售价将公布_腾讯新闻",
-                "url": "https://news.qq.com/rain/a/20211221A010JG00",
-                "content": "# 开启文印“金”色时代 兄弟烫金机HAK180售价将公布\n\n头像\n\nPConline数码世界\n\n2021-12-21 06:20太平洋电脑网官方账号\n\n第四届进博会期间，Brother兄弟公司在进博会中发布了一款文印新品——烫金机HAK180，不同于工业烫金机产品，兄弟烫金机HAK180凭借紧凑机身设计，可以轻松安置在各类使用场景中，即便在空间局促的文印店中也可任意摆放。\n\n图片\n\n近年来，文印市场逐渐呈现精细化发展趋势，兄弟烫金机HAK180则恰好是可以满足高端文印需求的一款产品。像商务宴请的邀请函，婚礼生日的祝福贺卡，逢年过节定制的春联红包等，往往需要通过供应商到生产工厂定制去实现的烫金文印品，现在都可通过兄弟烫金机HAK180快速实现。\n\n兄弟烫金机HAK180采用无版烫金技术，烫印过程简单不制版，用户只需在纸张介质上使用激光打印机打印好内容，再放入兄弟烫金机HAK180中，即可实现一键烫印，省去繁杂的软件编辑、电脑连接过程。搭配10字符\\2行LCD液晶屏，令操作清晰直观可视化，也进一步简化了操作流程。\n\n图片 [...] 图片\n\n如此高能的一款可以实现快速“烫金”的产品，也不禁让人好奇它的售价。不过，虽然兄弟烫金机HAK180发布已有一月有余，但其售价却尙未公布。\n\n据最新消息显示，兄弟将于2021年12月23日，在北京召开线下新品发布体验会，届时兄弟烫金机HAK180的售价也将同步公布。",
-                "source": "web"
-            },
-            {
-                "title": "双线四地联动发布,Brother烫金机闪亮登场",
-                "url": "http://tech.chinadaily.com.cn/a/202112/27/WS61c96ec8a3107be4979ff296.html",
-                "content": "Dec 27, 2021 — 兄弟(中国)全新推出的Brother HAK180烫金机,采用“无版烫金”技术,不仅降低私人定制成本,大幅提升工作效率,还能满足私人定制专属烫金需求,获得客户青睐。",
-                "source": "web"
-            },
-            {
-                "title": "烫金机综合指南：用途和选项",
-                "url": "https://viemachinery.com/cn/%E7%83%AB%E9%87%91%E6%9C%BA%E7%BB%BC%E5%90%88%E6%8C%87%E5%8D%97%EF%BC%9A%E7%94%A8%E9%80%94%E5%92%8C%E9%80%89%E9%A1%B9",
-                "content": "应用程序：确定机器的主要用途，并选择适合您的特定需求的机器，无论是用于包装、打印还是品牌推广。\n 产量：考虑您需要达到的产量。手动机器适合于小批量任务，而半自动和自动机器更适合大批量生产。\n 预算：烫金机有各种价位。确定您的预算并选择一台能够为您的投资提供最佳价值的计算机。\n 自定义：寻找提供可自定义设置的计算机，以确保您可以为项目实现所需的结果。\n 品牌声誉：研究不同品牌并阅读评论，以确保您选择可靠且信誉良好的制造商。\n\n通过考虑这些因素，您可以选择一种满足您的要求并提供高质量结果的烫印机。\n\n## 常见问题\n\n### 烫印机可以使用哪些材料？\n\n烫金机可用于各种材料，包括纸、塑料、皮革和金属。材料的选择取决于机器的类型和具体的应用。\n\n### 烫印机好用吗？\n\n许多烫印机的设计都是用户友好的，具有直观的控制和设置。然而，对于初学者来说，可能会有一个学习曲线，特别是对于更高级的模型。\n\n### 烫金机需要哪些维护？\n\n定期维护是保持烫印机良好工作状态的关键。这包括机器使用后的清洁，检查磨损情况，并根据需要更换任何损坏的部件。\n\n### 烫金机可以批量生产吗？ [...] ### 烫金机类型\n\n有几种类型的烫印机可供选择，每一种都是为特定应用而设计的：\n\n 烫金机：这些机器使用金属或颜料箔在纸、塑料和皮革等各种材料上创造出闪闪发光的五颜六色的图案。\n 金属冲压套件：这些套件非常适合在金属表面留下印记，通常用于汽车和航空航天等需要永久性标记的行业。\n 手动烫金机：手工操作，适合小规模或业余爱好者使用。\n 半自动和自动机器：这些机器专为更高的生产量而设计，可提供更高的效率和一致性。\n\n每种类型的机器都有自己的优势，适合不同的需求和预算。\n\n## 烫金机的应用\n\n烫印机广泛应用于各种行业和各种应用：\n\n 包装：使用自定义徽标、品牌名称和装饰元素增强产品包装。\n 印刷：制作高质量的书籍封面、名片和其他使用锡箔冲压的印刷材料。\n 品牌推广：为电子产品、汽车零部件和促销项目等产品添加永久品牌推广。\n 装饰：使用烫印将装饰元素添加到家居用品、时尚配饰和其他消费品上。\n\n烫金机的多功能性和精确度使其成为企业提高产品供应和品牌认同度的宝贵工具。\n\n## 选择烫印机时需要考虑的因素\n\n选择合适的烫金机需要考虑以下几个因素： [...] ### 烫金机可以批量生产吗？\n\n是的，半自动和自动烫金机是为大批量生产而设计的，可以高效地处理大批量。手动机器更适合小规模或业余爱好者的项目。\n\n### 如何为我的烫印机选择合适的箔片？\n\n选择正确的铝箔取决于您所使用的材料和所需的抛光效果。金属箔因其闪亮的外观而广受欢迎，而颜料箔则提供了广泛的颜色。考虑您的项目的具体要求，并咨询供应商以获得建议。\n\n## 结论\n\n烫金机是提升产品品牌、包装和装饰的无价工具。有各种型号和品牌可供选择，在选择机器时考虑您的特定需求和预算是至关重要的。通过了解不同的选项和应用，您可以做出明智的决定，并投资于一台能够为您的项目提供高质量、专业结果的烫印机。\n\n0Shares\n\nPrevNext\n\n#### Leave a Reply Cancel Reply\n\n### 每台机器都是一个解决方案\n\n没有最低价格的机器，但有最好的解决方案。\n\n### 文章目录\n\n### 近期评论",
-                "source": "web"
-            },
-            {
-                "title": "兄弟公司",
-                "url": "https://www.brother.cn/video/hak180-01",
-                "content": "兄弟在你身边\n\n扫描设备",
-                "source": "web"
-            }
-        ]
-    }
-    node = NodeRerank()
-    res = node(init_state)
-    logger.info(to_json(res))
+def _demo():
+    """最小自检：断崖后至少保留最小结果数，且不会改变原排序对象。"""
+    results = [
+        {"index": 0, "score": 0.9},
+        {"index": 1, "score": 0.85},
+        {"index": 2, "score": 0.8},
+        {"index": 3, "score": 0.1},
+    ]
+    assert NodeRerank._cut_at_score_cliff(results) == results[:3]
+
+
+if __name__ == "__main__":
+    _demo()
+    logger.info("书籍候选重排自检通过")

@@ -1,5 +1,6 @@
 from langgraph.graph import StateGraph
 
+from rag_engine.config.config import TavilyConfig
 from rag_engine.infrastructure.mongo_client_tool import get_chat_history_repository
 from rag_engine.retrieval.nodes.node_answer_output import NodeAnswerOutput
 from rag_engine.retrieval.nodes.node_item_name_confirm import NodeItemNameConfirm
@@ -45,8 +46,11 @@ class QueryMainGraphRunner:
         answer = state.get("answer","")
         if answer:
             return NodeAnswerOutput.name
-        else:
-            return [NodeWebSearchMcp.name, NodeSearchEmbedding.name, NodeSearchEmbeddingHyde.name]
+        # 默认仅使用本地书库；只有显式开启 WEB_SEARCH_ENABLED 才增加外网召回。
+        targets = [NodeSearchEmbedding.name, NodeSearchEmbeddingHyde.name]
+        if TavilyConfig.enabled:
+            targets.append(NodeWebSearchMcp.name)
+        return targets
 
     def run(self,state):
         if self.graph is None:

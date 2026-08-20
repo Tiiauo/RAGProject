@@ -1,11 +1,10 @@
 import base64
+import hashlib
 import os
 import re
 from pathlib import Path
 
 from langchain.chat_models import init_chat_model
-from minio.deleteobjects import DeleteObject
-
 from rag_engine.config.config import VLLMConfig, RPM, MinIoConfig
 from rag_engine.ingestion.base import NodeBase
 from rag_engine.ingestion.state import ImportGraphState
@@ -35,14 +34,14 @@ class NodeMDImg(NodeBase):
         images_path_obj = md_path_obj.parent / "images"
         if not images_path_obj.exists():
             logger.error(f"图片目录不存在：{images_path_obj}")
-            return {"md_content": md_content}
+            return {"md_content": md_content, "image_assets": []}
         if not images_path_obj.is_dir():
             logger.error(f"图片路径不是目录：{images_path_obj}")
-            return {"md_content": md_content}
+            return {"md_content": md_content, "image_assets": []}
         file_name_list = os.listdir(images_path_obj)
         if not file_name_list:
             logger.error(f"图片目录为空：{images_path_obj}")
-            return {"md_content": md_content}
+            return {"md_content": md_content, "image_assets": []}
 
         # 获取图片描述信息
         success_images = self.get_images_desc(file_name_list, images_path_obj, md_content)
@@ -52,7 +51,8 @@ class NodeMDImg(NodeBase):
                 "所有图片均处理失败，返回原始Markdown内容"
             )
             return {
-                "md_content": md_content
+                "md_content": md_content,
+                "image_assets": [],
             }
 
         # 获取图片在线url地址
@@ -73,30 +73,42 @@ class NodeMDImg(NodeBase):
         # with open(md_path_obj.parent / (md_path_obj.stem + "_new.md"), "w", encoding="utf-8") as f:
         #     f.write(md_content)
 
-        return {
-            "md_content": md_content
-        }
+        # 下游只需要稳定身份、可访问地址和描述；本地临时路径及图片上下文
+        # 不进入 Graph 状态和 MongoDB，避免持久化机器相关路径。
+        image_assets = [
+            {
+                "image_id": image["image_id"],
+                "document_id": state.get("document_id") or state.get("task_id"),
+                "file_name": image["file_name"],
+                "object_key": image["object_key"],
+                "url": image["url"],
+                "description": image["description"],
+                "status": "success",
+            }
+            for image in success_images
+        ]
+        return {"md_content": md_content, "image_assets": image_assets}
 
     def get_images_url(self, state,success_images):
-        delete_obj_list = [
-            DeleteObject(item.object_name)
-            for item in
-            self.minio_client.list_objects(MinIoConfig.minio_bucket_name, MinIoConfig.minio_img_dir,recursive=True)
-        ]
-        if delete_obj_list:
-            errors = self.minio_client.remove_objects(MinIoConfig.minio_bucket_name, delete_obj_list)
-            for error in errors:
-                logger.error("error occurred when deleting object: %s", error)
+        document_id = state.get("document_id") or state.get("task_id")
+        if not document_id:
+            raise ValueError("缺少 document_id/task_id，无法隔离图片对象")
+
+        # 旧逻辑会清空整个图片根目录，导入一本新书就会删掉所有旧图。
+        # 单文件任务天然拥有唯一 task_id，因此直接用它作为文档目录即可。
+        root_prefix = (MinIoConfig.minio_img_dir or "knowledge-base").strip("/")
 
         for image_file in success_images:
+            suffix = Path(image_file["file_name"]).suffix.lower()
+            object_key = f"{root_prefix}/{document_id}/{image_file['image_id']}{suffix}"
             self.minio_client.fput_object(
                 MinIoConfig.minio_bucket_name,
-                MinIoConfig.minio_img_dir + "/" + image_file["file_name"],
+                object_key,
                 image_file["images_path"]
             )
 
-            url = f"http://{MinIoConfig.minio_endpoint}/{MinIoConfig.minio_bucket_name}/{MinIoConfig.minio_img_dir}/{image_file['file_name']}"
-            image_file["url"] = url
+            image_file["object_key"] = object_key
+            image_file["url"] = f"http://{MinIoConfig.minio_endpoint}/{MinIoConfig.minio_bucket_name}/{object_key}"
 
     def get_images_desc(self, file_name_list,  images_path_obj,md_content):
         image_file_list = []
@@ -154,6 +166,10 @@ class NodeMDImg(NodeBase):
 
                 if not image_bytes:
                     raise ValueError("图片内容为空")
+
+                # 内容摘要作为 image_id：同一文档内稳定、无需额外数据库自增ID，
+                # 同内容图片也能自然去重。
+                image_file["image_id"] = hashlib.sha256(image_bytes).hexdigest()
 
                 base64_image = base64.b64encode(image_bytes).decode("utf-8")
                 mime_type = MIME_MAP.get(Path(image_file["images_path"]).suffix.lower())

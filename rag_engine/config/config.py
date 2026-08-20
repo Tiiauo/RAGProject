@@ -44,14 +44,20 @@ class MilvusConfig:
     milvus_uri = os.getenv("MILVUS_URI")
     item_collection = os.getenv("MILVUS_ITEM_COLLECTION")
     chunks_collection = os.getenv("MILVUS_CHUNKS_COLLECTION")
+    book_chunks_collection = os.getenv(
+        "MILVUS_BOOK_CHUNKS_COLLECTION",
+        f"{chunks_collection}_books_v2" if chunks_collection else "rag_book_chunks_v2",
+    )
 
 class MongoConfig:
     uri = os.getenv("MONGO_URI")
     db_name = os.getenv("MONGO_DB_NAME")
     collection_name = os.getenv("MONGO_COLLECTION_NAME")
+    books_collection = os.getenv("MONGO_BOOKS_COLLECTION", "books")
 
 class TavilyConfig:
     api_key = os.getenv("TAVILY_API_KEY")
+    enabled = os.getenv("WEB_SEARCH_ENABLED", "false").strip().lower() in {"true", "1", "yes", "on"}
 
 
 class RerankerConfig:

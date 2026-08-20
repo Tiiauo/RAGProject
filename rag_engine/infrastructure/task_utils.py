@@ -36,13 +36,13 @@ _NODE_NAME_TO_CN: Dict[str, str] = {
     "node_entry": "检查文件",
     "node_pdf_to_md": "PDF转Markdown",
     "node_md_img": "Markdown图片处理",
-    "node_item_name_recognition": "主体名称识别",
-    "node_document_split": "文档切分",
+    "node_item_name_recognition": "识别书籍信息",
+    "node_document_split": "按章节切分",
     "node_bge_embedding": "向量生成",
     "node_import_milvus": "导入向量库",
 
     # --- Query 流程节点---
-    "node_item_name_confirm": "确认问题产品",
+    "node_item_name_confirm": "识别意图与书籍",
     "node_answer_output": "生成答案",
     "node_rerank": "重排序",
     "node_rrf": "倒排融合",
@@ -198,3 +198,13 @@ def get_data(task_id: str):
         time.sleep(1)
     q = queue_dict.get(task_id)
     return q.get()
+
+
+def cleanup_task(task_id: str) -> None:
+    """SSE 正常收到 final/error 后释放单进程内存态任务数据。"""
+    queue_dict.pop(task_id, None)
+    _tasks_running_list.pop(task_id, None)
+    _tasks_done_list.pop(task_id, None)
+    _tasks_duration.pop(task_id, None)
+    _tasks_status.pop(task_id, None)
+    _tasks_result.pop(task_id, None)

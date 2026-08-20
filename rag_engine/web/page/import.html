@@ -8,7 +8,7 @@
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             margin: 0;
-            padding: 20px;
+            padding: 76px 20px 20px;
             display: flex;
             justify-content: center;
             min-height: 100vh;
@@ -20,6 +20,32 @@
             linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
             background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
         }
+
+        /* 只保留已有功能入口；书籍目录按首期约定展示禁用占位。 */
+        .app-nav {
+            position: fixed;
+            top: 18px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            display: flex;
+            gap: 8px;
+            padding: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            background: rgba(15, 23, 42, 0.85);
+        }
+
+        .app-nav a, .app-nav span {
+            padding: 7px 12px;
+            border-radius: 8px;
+            color: #94a3b8;
+            text-decoration: none;
+            font-size: 13px;
+        }
+
+        .app-nav .active { background: rgba(56, 189, 248, 0.15); color: #e0f2fe; }
+        .app-nav .disabled { opacity: .45; cursor: not-allowed; }
 
         .container {
             width: 100%;
@@ -380,12 +406,18 @@
 </head>
 <body>
 
+<nav class="app-nav" aria-label="主要功能">
+    <a href="chat.html">书籍问答</a>
+    <a href="import.html" class="active" aria-current="page">资料导入</a>
+    <span class="disabled" aria-disabled="true" title="首期暂不开放">书籍目录 · 待开放</span>
+</nav>
+
 <div class="container">
-    <h1>📄 知识库文件导入</h1>
+    <h1>📚 书籍资料导入</h1>
 
     <div class="upload-area" id="dropZone" onclick="document.getElementById('fileInput').click()">
         <div class="upload-icon">☁️</div>
-        <div class="upload-text">点击或拖拽文件到此处 (PDF/MD)</div>
+        <div class="upload-text">点击或拖拽文本/图片书籍资料到此处（PDF/MD）</div>
         <input type="file" id="fileInput" class="file-input"  accept=".pdf,.md">
     </div>
 
