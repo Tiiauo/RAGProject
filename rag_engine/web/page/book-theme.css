@@ -527,7 +527,8 @@ textarea:focus-visible,
     border-radius: 0;
     font-size: 13px;
     line-height: 1.75;
-    white-space: pre-wrap;
+    /* 机器人气泡包含多层 HTML，普通空白规则可避免模板缩进被渲染成空行。 */
+    white-space: normal;
     overflow-wrap: anywhere;
 }
 
@@ -537,6 +538,8 @@ textarea:focus-visible,
     background: var(--ink);
     border: 0;
     border-radius: 0;
+    /* 用户通过 Shift + Enter 输入的换行仍需原样展示。 */
+    white-space: pre-wrap;
 }
 
 .meta { margin-top: 7px; color: var(--ink-faint); font-size: 9px; }
