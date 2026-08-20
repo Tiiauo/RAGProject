@@ -4,434 +4,77 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>掌柜智库 · 资料导入</title>
-    <style>
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            margin: 0;
-            padding: 76px 20px 20px;
-            display: flex;
-            justify-content: center;
-            min-height: 100vh;
-            /* 科技感背景 */
-            background-color: #0f172a;
-            background-image: radial-gradient(circle at 15% 50%, rgba(56, 189, 248, 0.08) 0%, transparent 50%),
-            radial-gradient(circle at 85% 30%, rgba(129, 140, 248, 0.08) 0%, transparent 50%),
-            linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-            background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
-        }
-
-        /* 只保留已有功能入口；书籍目录按首期约定展示禁用占位。 */
-        .app-nav {
-            position: fixed;
-            top: 18px;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 10;
-            display: flex;
-            gap: 8px;
-            padding: 6px;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 12px;
-            background: rgba(15, 23, 42, 0.85);
-        }
-
-        .app-nav a, .app-nav span {
-            padding: 7px 12px;
-            border-radius: 8px;
-            color: #94a3b8;
-            text-decoration: none;
-            font-size: 13px;
-        }
-
-        .app-nav .active { background: rgba(56, 189, 248, 0.15); color: #e0f2fe; }
-        .app-nav .disabled { opacity: .45; cursor: not-allowed; }
-
-        .container {
-            width: 100%;
-            max-width: 800px;
-            background: rgba(30, 41, 59, 0.7);
-            backdrop-filter: blur(10px);
-            -webkit-backdrop-filter: blur(10px);
-            padding: 30px;
-            border-radius: 16px;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-            color: #e2e8f0;
-        }
-
-        h1 {
-            color: #f8fafc;
-            text-align: center;
-            margin-bottom: 30px;
-            font-weight: 600;
-            letter-spacing: 1px;
-            text-shadow: 0 0 20px rgba(56, 189, 248, 0.4);
-        }
-
-        .upload-area {
-            border: 2px dashed rgba(56, 189, 248, 0.4);
-            background: rgba(15, 23, 42, 0.4);
-            border-radius: 12px;
-            padding: 40px;
-            text-align: center;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            margin-bottom: 20px;
-            position: relative;
-            overflow: hidden;
-        }
-
-        .upload-area:hover {
-            border-color: #38bdf8;
-            background: rgba(56, 189, 248, 0.05);
-            box-shadow: inset 0 0 20px rgba(56, 189, 248, 0.1);
-        }
-
-        .upload-icon {
-            font-size: 48px;
-            margin-bottom: 15px;
-            filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.5));
-        }
-
-        .upload-text {
-            color: #94a3b8;
-            font-size: 16px;
-        }
-
-        .file-input {
-            display: none;
-        }
-
-        .file-list {
-            margin-top: 30px;
-            display: flex;
-            flex-direction: column;
-            gap: 15px;
-        }
-
-        .file-item {
-            background: rgba(15, 23, 42, 0.6);
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            border-radius: 12px;
-            padding: 20px;
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            transition: transform 0.2s ease, box-shadow 0.2s ease;
-        }
-
-        .file-item:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
-            border-color: rgba(56, 189, 248, 0.3);
-        }
-
-        .file-info {
-            display: flex;
-            flex-direction: column;
-            flex: 1;
-            margin-right: 20px;
-        }
-
-        .file-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 12px;
-        }
-
-        .file-name {
-            font-weight: 600;
-            color: #f1f5f9;
-            font-size: 16px;
-        }
-
-        .file-size {
-            font-size: 13px;
-            color: #64748b;
-        }
-
-        .status-badge {
-            padding: 6px 14px;
-            border-radius: 20px;
-            font-size: 13px;
-            font-weight: 600;
-            color: white;
-            min-width: 80px;
-            text-align: center;
-            letter-spacing: 0.5px;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-        }
-
-        .status-uploading {
-            background: linear-gradient(135deg, #f59e0b, #d97706);
-        }
-
-        .status-processing {
-            background: linear-gradient(135deg, #3b82f6, #2563eb);
-        }
-
-        .status-completed {
-            background: linear-gradient(135deg, #10b981, #059669);
-        }
-
-        .status-error {
-            background: linear-gradient(135deg, #ef4444, #dc2626);
-        }
-
-        .progress-wrapper {
-            margin-top: 8px;
-            display: none;
-        }
-
-        .progress-bar-container {
-            width: 100%;
-            height: 6px;
-            background-color: rgba(15, 23, 42, 0.8);
-            border-radius: 3px;
-            overflow: hidden;
-            box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
-            position: relative;
-        }
-
-        .progress-bar {
-            height: 100%;
-            width: 0%;
-            border-radius: 3px;
-            transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.4s;
-            position: relative;
-            overflow: hidden;
-        }
-
-        .progress-bar::after {
-            content: "";
-            position: absolute;
-            top: 0;
-            left: 0;
-            bottom: 0;
-            right: 0;
-            background: linear-gradient(
-                    90deg,
-                    rgba(255, 255, 255, 0) 0%,
-                    rgba(255, 255, 255, 0.2) 50%,
-                    rgba(255, 255, 255, 0) 100%
-            );
-            animation: shimmer 2s infinite;
-        }
-
-        @keyframes shimmer {
-            0% {
-                transform: translateX(-100%);
-            }
-            100% {
-                transform: translateX(100%);
-            }
-        }
-
-        .progress-text {
-            font-size: 12px;
-            color: #94a3b8;
-            margin-top: 6px;
-            text-align: right;
-            font-variant-numeric: tabular-nums;
-        }
-
-        .log-details {
-            margin-top: 15px;
-            font-size: 13px;
-            color: #cbd5e1;
-            background: linear-gradient(135deg, rgba(15, 23, 42, 0.6), rgba(30, 41, 59, 0.4));
-            border-radius: 12px;
-            padding: 16px 18px;
-            border: 1px solid rgba(56, 189, 248, 0.1);
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
-        }
-
-        .log-details summary {
-            cursor: pointer;
-            user-select: none;
-            color: #e2e8f0;
-            outline: none;
-            display: flex;
-            align-items: center;
-            font-weight: 600;
-            font-size: 13px;
-            letter-spacing: 0.3px;
-            padding-bottom: 10px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-        }
-
-        .log-details[open] summary {
-            margin-bottom: 4px;
-        }
-
-        .log-details summary:hover {
-            color: #38bdf8;
-        }
-
-        .log-details summary::marker {
-            color: #475569;
-        }
-
-        .log-list {
-            margin: 8px 0 0 0;
-            padding: 0 0 0 20px;
-            list-style: none;
-            max-height: 200px;
-            overflow-y: auto;
-            position: relative;
-        }
-
-        /* 时间线竖线 */
-        .log-list::before {
-            content: "";
-            position: absolute;
-            left: 7px;
-            top: 8px;
-            bottom: 8px;
-            width: 2px;
-            background: linear-gradient(180deg, rgba(56, 189, 248, 0.3), rgba(16, 185, 129, 0.3));
-            border-radius: 1px;
-        }
-
-        .log-list::-webkit-scrollbar {
-            width: 6px;
-        }
-
-        .log-list::-webkit-scrollbar-track {
-            background: rgba(0, 0, 0, 0.1);
-            border-radius: 3px;
-        }
-
-        .log-list::-webkit-scrollbar-thumb {
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 3px;
-        }
-
-        .log-list::-webkit-scrollbar-thumb:hover {
-            background: rgba(255, 255, 255, 0.2);
-        }
-
-        .log-list li {
-            margin: 0;
-            padding: 10px 12px;
-            line-height: 1.5;
-            display: flex;
-            align-items: center;
-            position: relative;
-            border-radius: 8px;
-            transition: background 0.2s ease;
-        }
-
-        .log-list li:hover {
-            background: rgba(255, 255, 255, 0.03);
-        }
-
-        /* 时间线节点圆点 */
-        .log-list li::before {
-            content: "";
-            position: absolute;
-            left: -17px;
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            border: 2px solid #334155;
-            background: #1e293b;
-            box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.8);
-            z-index: 1;
-        }
-
-        .log-done {
-            color: #d1fae5;
-        }
-
-        .log-done::before {
-            background: #10b981 !important;
-            border-color: #10b981 !important;
-            box-shadow: 0 0 8px rgba(16, 185, 129, 0.4), 0 0 0 3px rgba(15, 23, 42, 0.8) !important;
-        }
-
-        .log-duration {
-            margin-left: auto;
-            font-size: 12px;
-            color: #67e8f9;
-            background: rgba(56, 189, 248, 0.08);
-            border: 1px solid rgba(56, 189, 248, 0.2);
-            padding: 2px 12px;
-            border-radius: 12px;
-            white-space: nowrap;
-            font-weight: 600;
-            letter-spacing: 0.5px;
-            font-variant-numeric: tabular-nums;
-            flex-shrink: 0;
-        }
-
-        .log-running {
-            color: #bae6fd;
-            animation: pulseText 2s infinite;
-        }
-
-        .log-running::before {
-            background: #3b82f6 !important;
-            border-color: #3b82f6 !important;
-            box-shadow: 0 0 8px rgba(59, 130, 246, 0.5), 0 0 0 3px rgba(15, 23, 42, 0.8) !important;
-            animation: pulseNode 2s infinite !important;
-        }
-
-        @keyframes pulseText {
-            0%, 100% {
-                opacity: 1;
-            }
-            50% {
-                opacity: 0.7;
-            }
-        }
-
-        @keyframes pulseNode {
-            0%, 100% {
-                box-shadow: 0 0 8px rgba(59, 130, 246, 0.5), 0 0 0 3px rgba(15, 23, 42, 0.8);
-            }
-            50% {
-                box-shadow: 0 0 14px rgba(59, 130, 246, 0.8), 0 0 0 3px rgba(15, 23, 42, 0.8);
-            }
-        }
-
-        @keyframes spin {
-            100% {
-                transform: rotate(360deg);
-            }
-        }
-    </style>
     <link rel="stylesheet" href="book-theme.css">
 </head>
 <body class="import-page">
+<div class="app">
+    <!-- 两个页面复用同一条功能轨道，避免用户在问答和导入之间重新定位。 -->
+    <aside class="portal-rail">
+        <a class="rail-brand" href="chat.html" aria-label="掌柜智库首页">
+            <span class="rail-mark" aria-hidden="true">掌</span>
+            <span class="rail-word">ZG LAB</span>
+        </a>
+        <nav class="rail-nav" aria-label="主要功能">
+            <a href="chat.html"><b>01</b><span>书籍问答</span></a>
+            <a class="active" href="import.html" aria-current="page"><b>02</b><span>资料导入</span></a>
+            <span class="disabled" aria-disabled="true" title="首期暂不开放"><b>03</b><span>书籍目录</span></span>
+        </nav>
+        <div class="rail-foot"><i aria-hidden="true"></i><span>LOCAL<br>INDEX</span></div>
+    </aside>
 
-<nav class="app-nav" aria-label="主要功能">
-    <a class="nav-brand" href="chat.html"><span class="brand-seal" aria-hidden="true">掌</span>掌柜智库</a>
-    <div class="nav-links">
-        <a href="chat.html">书籍问答</a>
-        <a href="import.html" class="active" aria-current="page">资料导入</a>
-        <span class="disabled" aria-disabled="true" title="首期暂不开放">书籍目录 · 待开放</span>
-    </div>
-</nav>
+    <main class="import-desk">
+        <header class="desk-header">
+            <p class="desk-kicker">INGESTION DESK / 02</p>
+            <div class="desk-title-row">
+                <div>
+                    <h1>资料导入</h1>
+                    <p>提交书籍文件，跟踪文本、章节和图片的入库过程</p>
+                </div>
+                <span class="format-label">PDF / MARKDOWN</span>
+            </div>
+        </header>
 
-<div class="container">
-    <header class="import-heading">
-        <p class="eyebrow">KNOWLEDGE INGESTION / 01</p>
-        <h1>书籍资料导入</h1>
-        <p class="page-intro">上传 PDF 或 Markdown，系统将识别书籍信息、章节层级和关联图片，并写入本地知识库。</p>
-    </header>
+        <div class="ingestion-stage">
+            <section class="drop-workspace" aria-labelledby="drop-title">
+                <div class="section-heading">
+                    <span>01 / SOURCE FILE</span>
+                    <h2 id="drop-title">选择一本书籍资料</h2>
+                    <p>沿用当前上传流程，支持 PDF 或 Markdown 文件。</p>
+                </div>
 
-    <div class="upload-area" id="dropZone" onclick="document.getElementById('fileInput').click()">
-        <div class="upload-icon" aria-hidden="true">＋</div>
-        <div class="upload-text">点击选择，或将书籍资料拖到此处</div>
-        <p class="upload-note">单文件上传 · PDF / MD</p>
-        <input type="file" id="fileInput" class="file-input"  accept=".pdf,.md">
-    </div>
+                <div class="upload-area" id="dropZone" onclick="document.getElementById('fileInput').click()">
+                    <div class="upload-orbit" aria-hidden="true"><span>＋</span></div>
+                    <div class="upload-copy">
+                        <strong>拖放文件到这里</strong>
+                        <span>或点击打开本地文件</span>
+                    </div>
+                    <div class="upload-spec"><b>MAX</b><span>按服务端配置</span></div>
+                    <input type="file" id="fileInput" class="file-input" accept=".pdf,.md">
+                </div>
 
-    <div id="fileList" class="file-list">
-    </div>
+                <div class="task-heading">
+                    <span>LIVE TASKS</span>
+                    <small>上传后将在这里显示处理进度</small>
+                </div>
+                <div id="fileList" class="file-list"></div>
+            </section>
+
+            <aside class="process-notes" aria-label="入库处理说明">
+                <span class="process-kicker">02 / PIPELINE</span>
+                <h2>一次提交，完成<br>图文知识入库</h2>
+                <ol class="process-list">
+                    <li><b>01</b><div><strong>识别书籍主体</strong><span>确认书名和核心实体</span></div></li>
+                    <li><b>02</b><div><strong>解析章节结构</strong><span>保留标题层级与正文关系</span></div></li>
+                    <li><b>03</b><div><strong>关联书中图片</strong><span>生成描述并连接上下文</span></div></li>
+                    <li><b>04</b><div><strong>切片并写入索引</strong><span>建立可检索的本地知识</span></div></li>
+                </ol>
+                <div class="boundary-note">
+                    <span>本期范围</span>
+                    <p>仅处理文本与图片书籍，不包含音频、字幕或播放功能。</p>
+                </div>
+            </aside>
+        </div>
+    </main>
 </div>
 
 <script>
@@ -444,9 +87,9 @@
 
     dropZone.addEventListener('dragover', (e) => {
         e.preventDefault();
-        // 与共享书刊主题保持一致，只改变视觉反馈，不触碰上传契约。
-        dropZone.style.borderColor = '#9d382b';
-        dropZone.style.background = '#28231f';
+        // 只同步新工作台的拖放反馈，不改变文件选择和上传契约。
+        dropZone.style.borderColor = '#3156d3';
+        dropZone.style.background = '#3156d3';
     });
 
     dropZone.addEventListener('dragleave', (e) => {
@@ -480,11 +123,11 @@
         text.textContent = Math.round(safePercentage) + '%';
 
         if (safePercentage >= 100) {
-            bar.style.background = '#356849';
+            bar.style.background = '#28775d';
         } else if (safePercentage < 10) {
-            bar.style.background = '#a46b28';
+            bar.style.background = '#a46a24';
         } else {
-            bar.style.background = '#9d382b';
+            bar.style.background = '#3156d3';
         }
     }
 
@@ -564,7 +207,7 @@
 
             const errLog = document.createElement('li');
             errLog.textContent = "❌ 网络请求失败或服务器异常";
-            errLog.style.color = "#a03b31";
+            errLog.style.color = "#a54242";
             logListEl.appendChild(errLog);
         }
     }
@@ -687,7 +330,7 @@
                     const logListEl = itemEl.querySelector('.log-list');
                     const errLog = document.createElement('li');
                     errLog.textContent = "❌ 工作流执行失败中止";
-                    errLog.style.color = "#a03b31";
+                    errLog.style.color = "#a54242";
                     logListEl.appendChild(errLog);
 
                 } else if (data.status === 'processing') {
