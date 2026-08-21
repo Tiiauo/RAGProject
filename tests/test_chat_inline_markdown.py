@@ -20,3 +20,12 @@ class ChatConversationDeleteTest(TestCase):
         self.assertIn("method: 'DELETE'", page)
         self.assertIn("conversations = conversations.filter", page)
         self.assertIn("conversations.push({id: createSessionId()", page)
+
+
+class ChatAutoScrollTest(TestCase):
+    def test_stream_only_follows_when_reader_is_near_bottom(self):
+        page = (Path(__file__).parents[1] / "rag_engine/web/page/chat.html").read_text(encoding="utf-8")
+
+        self.assertIn("function isChatNearBottom()", page)
+        self.assertIn("const shouldFollow = isChatNearBottom();", page)
+        self.assertIn("if (shouldFollow) scrollToBottom();", page)

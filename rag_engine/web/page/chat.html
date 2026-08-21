@@ -226,6 +226,11 @@
         chatEl.scrollTop = chatEl.scrollHeight;
     }
 
+    function isChatNearBottom() {
+        // 仅在用户仍跟随最新答案时自动滚动；主动向上阅读超过 80px 后保持当前位置。
+        return chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight <= 80;
+    }
+
     function nowTime() {
         const d = new Date();
         return d.toLocaleTimeString('zh-CN', {hour: '2-digit', minute: '2-digit'});
@@ -747,10 +752,11 @@
                     const d = JSON.parse(e.data || '{}');
                     const delta = d.delta || '';
                     if (delta) {
+                        const shouldFollow = isChatNearBottom();
                         rawAnswerText += delta;
                         // 即使后端未发送 final，也尽可能在流式过程中渲染图片
                         renderAnswerWithImages(answerEl, rawAnswerText, []);
-                        scrollToBottom();
+                        if (shouldFollow) scrollToBottom();
                     }
                 } catch (_) {
                 }
