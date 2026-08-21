@@ -148,6 +148,9 @@
         }
 
         for (const item of conversations) {
+            const row = document.createElement('div');
+            row.className = 'conversation-row';
+
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'conversation-item' + (item.id === sessionId ? ' active' : '');
@@ -161,7 +164,17 @@
             time.textContent = formatConversationTime(item.updatedAt);
             button.append(title, time);
             button.addEventListener('click', () => switchConversation(item.id));
-            conversationListEl.appendChild(button);
+
+            const deleteButton = document.createElement('button');
+            deleteButton.type = 'button';
+            deleteButton.className = 'conversation-delete';
+            deleteButton.disabled = sendBtn.disabled;
+            deleteButton.textContent = '删除';
+            deleteButton.setAttribute('aria-label', `删除会话：${item.title}`);
+            deleteButton.addEventListener('click', () => deleteConversation(item.id));
+
+            row.append(button, deleteButton);
+            conversationListEl.appendChild(row);
         }
     }
 
@@ -822,6 +835,40 @@
         resetChatMessages();
         await loadHistory(targetSessionId);
         inputEl.focus();
+    }
+
+    async function deleteConversation(targetSessionId) {
+        if (sendBtn.disabled) return;
+        const target = conversations.find(item => item.id === targetSessionId);
+        if (!target || !confirm(`确定删除会话“${target.title}”吗？删除后无法恢复。`)) return;
+
+        setQueryBusy(true);
+        try {
+            // 先删除服务端历史，成功后再移除浏览器中的入口，避免产生不可见的遗留会话。
+            const res = await fetch(`${API_BASE}/history/${targetSessionId}`, {method: 'DELETE'});
+            if (!res.ok) throw new Error(await res.text() || `HTTP ${res.status}`);
+
+            conversations = conversations.filter(item => item.id !== targetSessionId);
+            if (targetSessionId === sessionId) {
+                // 当前会话被删除后优先打开最近会话；全部删除时保留一个可立即使用的空白会话。
+                if (!conversations.length) {
+                    conversations.push({id: createSessionId(), title: '新对话', updatedAt: Date.now()});
+                }
+                sessionId = conversations[0].id;
+                saveConversationState();
+                renderConversationList();
+                resetChatMessages();
+                await loadHistory(sessionId);
+            } else {
+                saveConversationState();
+                renderConversationList();
+            }
+        } catch (error) {
+            console.error('Failed to delete conversation', error);
+            alert('会话删除失败，请确认后端服务正常后重试。');
+        } finally {
+            setQueryBusy(false);
+        }
     }
 
     function startNewConversation() {
