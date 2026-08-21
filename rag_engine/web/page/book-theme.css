@@ -731,7 +731,7 @@ textarea:focus-visible,
     font-size: 16px;
     font-weight: 800;
     line-height: 1;
-    transform: translateY(5px);
+    transform: translateY(4px);
 }
 
 .avatar.bot { background: var(--accent); }

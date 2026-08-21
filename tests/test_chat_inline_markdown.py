@@ -42,4 +42,4 @@ class ChatAvatarTest(TestCase):
         self.assertIn('content: "我";', style)
         self.assertIn('content: "書";', style)
         self.assertIn("font-size: 16px;", style)
-        self.assertIn("transform: translateY(5px);", style)
+        self.assertIn("transform: translateY(4px);", style)
