@@ -732,10 +732,10 @@ textarea:focus-visible,
 }
 
 .avatar.bot::before {
-    content: "阅";
+    content: "書";
     color: #fff;
-    font-size: 12px;
-    font-weight: 700;
+    font-size: 16px;
+    font-weight: 800;
 }
 
 .bubble {

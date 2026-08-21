@@ -29,3 +29,15 @@ class ChatAutoScrollTest(TestCase):
         self.assertIn("function isChatNearBottom()", page)
         self.assertIn("const shouldFollow = isChatNearBottom();", page)
         self.assertIn("if (shouldFollow) scrollToBottom();", page)
+
+
+class ChatBotAvatarTest(TestCase):
+    def test_bot_avatar_uses_the_book_character_everywhere(self):
+        root = Path(__file__).parents[1]
+        page = (root / "rag_engine/web/page/chat.html").read_text(encoding="utf-8")
+        style = (root / "rag_engine/web/page/book-theme.css").read_text(encoding="utf-8")
+
+        self.assertNotIn('class="avatar bot">阅', page)
+        self.assertNotIn('class="avatar bot">🤖', page)
+        self.assertIn('content: "書";', style)
+        self.assertIn("font-size: 16px;", style)
