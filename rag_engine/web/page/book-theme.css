@@ -718,25 +718,24 @@ textarea:focus-visible,
     width: 34px;
     height: 34px;
     flex: 0 0 auto;
-    color: #fff;
+    color: transparent;
     background: var(--ink);
     border: 0;
     border-radius: 0;
-    font-size: 11px;
-}
-
-.avatar.bot {
-    color: transparent;
-    background: var(--accent);
     font-size: 0;
 }
 
-.avatar.bot::before {
-    content: "書";
+.avatar::before {
+    content: "我";
     color: #fff;
     font-size: 16px;
     font-weight: 800;
+    line-height: 1;
+    transform: translateY(1px);
 }
+
+.avatar.bot { background: var(--accent); }
+.avatar.bot::before { content: "書"; }
 
 .bubble {
     display: inline-block;
