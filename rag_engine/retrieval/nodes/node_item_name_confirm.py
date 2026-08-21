@@ -253,6 +253,8 @@ class NodeItemNameConfirm(NodeBase):
             intent=query["intent"],
             _id=user_message_id,
         )
+
+        print(query["rewritten_query"])
         return {
             "session_id": session_id,
             "message_id": user_message_id,
