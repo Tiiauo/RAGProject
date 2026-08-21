@@ -43,3 +43,13 @@ class ChatAvatarTest(TestCase):
         self.assertIn('content: "書";', style)
         self.assertIn("font-size: 16px;", style)
         self.assertIn("transform: translateY(4px);", style)
+
+
+class TopNavigationStyleTest(TestCase):
+    def test_navigation_has_readable_type_and_clear_active_state(self):
+        style = (Path(__file__).parents[1] / "rag_engine/web/page/book-theme.css").read_text(encoding="utf-8")
+
+        self.assertIn("font-size: 14px;", style)
+        self.assertIn("height: 3px;", style)
+        self.assertIn(".top-nav .active", style)
+        self.assertIn("font-weight: 800;", style)

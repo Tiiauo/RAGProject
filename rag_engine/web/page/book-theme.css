@@ -135,7 +135,8 @@ textarea:focus-visible,
 
 .nav-brand-copy strong {
     display: block;
-    font-size: 13px;
+    font-size: 15px;
+    font-weight: 800;
     letter-spacing: .06em;
 }
 
@@ -143,7 +144,7 @@ textarea:focus-visible,
     display: block;
     margin-top: 3px;
     color: #89919b;
-    font-size: 7px;
+    font-size: 8px;
     font-weight: 700;
     letter-spacing: .16em;
 }
@@ -152,7 +153,7 @@ textarea:focus-visible,
     align-self: stretch;
     display: flex;
     align-items: stretch;
-    gap: 30px;
+    gap: 12px;
 }
 
 .top-nav a,
@@ -160,26 +161,38 @@ textarea:focus-visible,
     position: relative;
     display: flex;
     align-items: center;
-    color: #9ba2ab;
+    padding: 0 14px;
+    color: #b9c0ca;
     text-decoration: none;
-    font-size: 11px;
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: .02em;
     white-space: nowrap;
+    transition: color .18s ease, background .18s ease;
 }
 
 .top-nav a::after {
     content: "";
     position: absolute;
-    right: 0;
+    right: 14px;
     bottom: 0;
-    left: 0;
-    height: 2px;
+    left: 14px;
+    height: 3px;
     background: var(--accent);
     transform: scaleX(0);
     transition: transform .2s ease;
 }
 
-.top-nav a:hover,
-.top-nav .active { color: #fff; }
+.top-nav a:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, .045);
+}
+
+.top-nav .active {
+    color: #fff;
+    background: rgba(255, 255, 255, .035);
+    font-weight: 800;
+}
 
 .top-nav a:hover::after,
 .top-nav .active::after { transform: scaleX(1); }
