@@ -758,6 +758,7 @@ details.progress summary { color: var(--ink-soft); font-size: 10px; cursor: poin
 .progress li { margin: 5px 0; color: var(--ink-soft); font-size: 10px; }
 /* 答案是阅读区的主内容，适度加粗即可突出，不使用过重的标题字重。 */
 .answer-text { font-weight: 600; white-space: pre-wrap; }
+.answer-text strong { font-weight: 800; }
 
 .answer-images {
     display: grid;

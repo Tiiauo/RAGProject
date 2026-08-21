@@ -337,6 +337,26 @@
         return {text: before, images};
     }
 
+    function renderInlineBold(containerEl, value) {
+        const text = String(value || '');
+        const boldPattern = /\*\*([^\n]+?)\*\*/g;
+        let cursor = 0;
+
+        // 只实现当前答案需要的 **加粗**，并使用文本节点避免模型输出被当作 HTML 执行。
+        for (const match of text.matchAll(boldPattern)) {
+            if (match.index > cursor) {
+                containerEl.appendChild(document.createTextNode(text.slice(cursor, match.index)));
+            }
+            const strong = document.createElement('strong');
+            strong.textContent = match[1];
+            containerEl.appendChild(strong);
+            cursor = match.index + match[0].length;
+        }
+        if (cursor < text.length) {
+            containerEl.appendChild(document.createTextNode(text.slice(cursor)));
+        }
+    }
+
     function renderAnswerWithImages(containerEl, answerText, candidateImageUrls) {
         const {text, images: imagesFromBlock} = parseAnswerAndImages(answerText);
         const candidates = Array.isArray(candidateImageUrls)
@@ -365,7 +385,7 @@
         if ((text || '').trim().length > 0) {
             const textEl = document.createElement('div');
             textEl.className = 'answer-text';
-            textEl.textContent = text;
+            renderInlineBold(textEl, text);
             containerEl.appendChild(textEl);
         } else {
             const textEl = document.createElement('div');
