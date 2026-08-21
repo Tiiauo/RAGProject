@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>掌柜智库 · 书籍目录</title>
+    <link rel="stylesheet" href="book-theme.css">
+</head>
+<body class="catalog-page">
+<div class="app">
+    <header class="portal-nav">
+        <a class="nav-brand" href="chat.html" aria-label="掌柜智库首页">
+            <span class="nav-mark" aria-hidden="true">掌</span>
+            <span class="nav-brand-copy"><strong>掌柜智库</strong><small>LOCAL BOOK INDEX</small></span>
+        </a>
+        <nav class="top-nav" aria-label="主要功能">
+            <a href="chat.html">书籍问答</a>
+            <a href="import.html">资料导入</a>
+            <a class="active" href="books.html" aria-current="page">书籍目录</a>
+        </nav>
+        <div class="nav-scope"><i aria-hidden="true"></i><span>本地知识库</span></div>
+    </header>
+
+    <main class="catalog-desk">
+        <header class="desk-header">
+            <p class="desk-kicker">COLLECTION / 03</p>
+            <div class="desk-title-row">
+                <div>
+                    <h1>书籍目录</h1>
+                    <p>浏览已导入 MongoDB 的书籍元数据</p>
+                </div>
+                <div class="catalog-header-side">
+                    <span class="catalog-total"><strong id="bookTotal">0</strong>本书籍</span>
+                    <button class="catalog-refresh" id="refreshBooks" type="button">刷新目录</button>
+                </div>
+            </div>
+        </header>
+
+        <section class="catalog-content" aria-label="书籍列表">
+            <div class="catalog-toolbar">
+                <strong>全部书籍</strong>
+                <span id="pageMeta" aria-live="polite">正在读取目录…</span>
+            </div>
+            <div class="book-index" role="table" aria-label="书籍目录">
+                <div class="book-row book-head" role="row">
+                    <span role="columnheader">序号</span>
+                    <span role="columnheader">书籍</span>
+                    <span role="columnheader">作者</span>
+                    <span role="columnheader">分类</span>
+                    <span role="columnheader">出版社</span>
+                    <span role="columnheader">最近更新</span>
+                </div>
+                <div id="bookRows" role="rowgroup"></div>
+            </div>
+            <nav class="catalog-pagination" id="pagination" aria-label="目录分页"></nav>
+        </section>
+    </main>
+</div>
+
+<script>
+    const API_BASE = 'http://127.0.0.1:8001';
+    // 固定每页六本，目录在常用桌面高度下完整展示，不再出现悬停后难以操作的内部滚动条。
+    const PAGE_SIZE = 6;
+    const bookRows = document.getElementById('bookRows');
+    const bookTotal = document.getElementById('bookTotal');
+    const pageMeta = document.getElementById('pageMeta');
+    const pagination = document.getElementById('pagination');
+    const refreshBooks = document.getElementById('refreshBooks');
+    let currentPage = 1;
+
+    function listText(value) {
+        return Array.isArray(value) && value.length ? value.join('、') : '-';
+    }
+
+    function formatUpdatedAt(value) {
+        // MongoDB 保存秒级时间戳；同时兼容未来可能返回的毫秒级时间戳，0 表示无更新时间。
+        const timestamp = Number(value);
+        if (!timestamp) return '-';
+        const date = new Date(timestamp && timestamp < 1e12 ? timestamp * 1000 : value);
+        if (Number.isNaN(date.getTime())) return '-';
+        const pad = number => String(number).padStart(2, '0');
+        return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function cell(className, text, role = 'cell') {
+        const element = document.createElement('span');
+        element.className = className;
+        element.textContent = text;
+        element.setAttribute('role', role);
+        return element;
+    }
+
+    function renderBooks(items) {
+        bookRows.textContent = '';
+        if (!items.length) {
+            const empty = document.createElement('p');
+            empty.className = 'catalog-state';
+            empty.textContent = '暂无已导入书籍';
+            bookRows.appendChild(empty);
+            return;
+        }
+
+        items.forEach((book, index) => {
+            const row = document.createElement('article');
+            row.className = 'book-row book-item';
+            row.setAttribute('role', 'row');
+            row.appendChild(cell('book-no', String((currentPage - 1) * PAGE_SIZE + index + 1).padStart(2, '0')));
+
+            const name = document.createElement('div');
+            name.className = 'book-name';
+            name.setAttribute('role', 'cell');
+            const title = document.createElement('strong');
+            title.textContent = book.book_title || '未命名书籍';
+            const summary = document.createElement('p');
+            summary.textContent = book.summary || '暂无简介';
+            name.append(title, summary);
+            row.appendChild(name);
+
+            row.appendChild(cell('book-cell', listText(book.authors)));
+            row.appendChild(cell('book-cell', listText(book.categories)));
+            row.appendChild(cell('book-cell', book.publisher || '-'));
+            row.appendChild(cell('book-cell', formatUpdatedAt(book.updated_at)));
+            bookRows.appendChild(row);
+        });
+    }
+
+    function pageButton(label, page, options = {}) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.className = `${options.wide ? 'wide ' : ''}${options.active ? 'active' : ''}`.trim();
+        button.disabled = Boolean(options.disabled);
+        if (options.active) button.setAttribute('aria-current', 'page');
+        button.addEventListener('click', () => loadBooks(page));
+        return button;
+    }
+
+    function renderPagination(totalPages) {
+        pagination.textContent = '';
+        if (!totalPages) return;
+        pagination.appendChild(pageButton('上一页', currentPage - 1, {wide: true, disabled: currentPage === 1}));
+        // 页码最多展示五个，避免书籍数量增长后撑乱底部操作区。
+        const start = Math.max(1, Math.min(currentPage - 2, totalPages - 4));
+        const end = Math.min(totalPages, start + 4);
+        for (let page = start; page <= end; page++) {
+            pagination.appendChild(pageButton(String(page), page, {active: page === currentPage}));
+        }
+        pagination.appendChild(pageButton('下一页', currentPage + 1, {wide: true, disabled: currentPage === totalPages}));
+    }
+
+    function renderState(text) {
+        bookRows.textContent = '';
+        const state = document.createElement('p');
+        state.className = 'catalog-state';
+        state.textContent = text;
+        bookRows.appendChild(state);
+    }
+
+    async function loadBooks(page = 1) {
+        currentPage = page;
+        refreshBooks.disabled = true;
+        pageMeta.textContent = '正在读取目录…';
+        renderState('正在加载书籍目录…');
+        try {
+            const response = await fetch(`${API_BASE}/books?page=${page}&page_size=${PAGE_SIZE}`);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            const items = Array.isArray(data.items) ? data.items : [];
+            currentPage = Number(data.page) || page;
+            bookTotal.textContent = Number(data.total) || 0;
+            renderBooks(items);
+            renderPagination(Number(data.total_pages) || 0);
+            const totalPages = Number(data.total_pages) || 0;
+            pageMeta.textContent = totalPages
+                ? `按最近更新时间排序 · 第 ${currentPage} / ${totalPages} 页`
+                : '暂无已导入书籍';
+        } catch (error) {
+            bookTotal.textContent = '0';
+            pagination.textContent = '';
+            pageMeta.textContent = '目录读取失败';
+            renderState('无法连接书籍目录接口，请确认后端服务已启动。');
+            console.error('Failed to load book catalog', error);
+        } finally {
+            refreshBooks.disabled = false;
+        }
+    }
+
+    refreshBooks.addEventListener('click', () => loadBooks(currentPage));
+    loadBooks();
+</script>
+</body>
+</html>

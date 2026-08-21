@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import MagicMock, Mock, patch
@@ -43,6 +44,15 @@ class BookCatalogApiTest(IsolatedAsyncioTestCase):
         self.assertEqual(result["items"][0]["publisher"], "-")
         self.assertEqual(result["total_pages"], 2)
         repository.list_books.assert_called_once_with(1, 6)
+
+
+class BookCatalogPageTest(TestCase):
+    def test_page_uses_catalog_api_and_safe_empty_fallbacks(self):
+        page = (Path(__file__).parents[1] / "rag_engine/web/page/books.html").read_text(encoding="utf-8")
+
+        self.assertIn("/books?page=${page}&page_size=${PAGE_SIZE}", page)
+        self.assertIn("book.publisher || '-'", page)
+        self.assertIn("if (!timestamp) return '-'", page)
 
 
 class PublisherIngestionTest(TestCase):
