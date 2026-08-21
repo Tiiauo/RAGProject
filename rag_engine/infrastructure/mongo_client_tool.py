@@ -135,6 +135,26 @@ class BookRepository:
             return []
         return [self._public(item) for item in self.collection.find({"book_id": {"$in": book_ids}})]
 
+    def list_books(self, page: int, page_size: int) -> tuple[list[dict], int]:
+        """分页读取目录字段，不加载内嵌资料和图片。"""
+        projection = {
+            "_id": 0,
+            "book_id": 1,
+            "book_title": 1,
+            "summary": 1,
+            "authors": 1,
+            "categories": 1,
+            "publisher": 1,
+            "updated_at": 1,
+        }
+        cursor = (
+            self.collection.find({}, projection)
+            .sort([("updated_at", -1), ("book_id", 1)])
+            .skip((page - 1) * page_size)
+            .limit(page_size)
+        )
+        return list(cursor), self.collection.count_documents({})
+
     def get_images(self, book_ids: list[str], image_ids: list[str]) -> list[dict]:
         """从内嵌资料中按稳定 image_id 取图，返回顺序与 image_ids 一致。"""
         wanted = set(image_ids)

@@ -2,7 +2,7 @@ import json
 import uuid
 
 import uvicorn
-from fastapi import FastAPI, Path, Body, BackgroundTasks
+from fastapi import FastAPI, Path, Body, BackgroundTasks, Query
 from langchain.chat_models import init_chat_model
 from pydantic import Field, BaseModel
 from starlette.middleware.cors import CORSMiddleware
@@ -11,7 +11,7 @@ from starlette.responses import StreamingResponse
 from rag_engine.config.config import LLMConfig
 from rag_engine.config.prompt import CONVERSATION_TITLE_SYSTEM_PROMPT, CONVERSATION_TITLE_TEMPLATE
 from rag_engine.infrastructure.logger import logger
-from rag_engine.infrastructure.mongo_client_tool import get_chat_history_repository
+from rag_engine.infrastructure.mongo_client_tool import get_book_repository, get_chat_history_repository
 from rag_engine.infrastructure.task_utils import get_data, update_task_status, TASK_STATUS_PROCESSING, \
     TASK_STATUS_COMPLETED, TASK_STATUS_FAILED, create_queue, put_data, get_task_info, cleanup_task
 from rag_engine.retrieval.main_query_graph import QueryMainGraphRunner
@@ -54,6 +54,31 @@ async def delete_history(session_id: str = Path(..., description="会话ID")):
     repo = get_chat_history_repository()
     repo.clear_history(session_id)
     return {"status": "success"}
+
+
+@app.get("/books")
+async def get_books(
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(6, ge=1, le=50, description="每页数量"),
+):
+    """返回书籍目录页面需要的最小字段集合。"""
+    books, total = get_book_repository().list_books(page, page_size)
+    items = [{
+        "book_id": book.get("book_id") or "",
+        "book_title": book.get("book_title") or "",
+        "summary": book.get("summary") or "",
+        "authors": book.get("authors") or [],
+        "categories": book.get("categories") or [],
+        "publisher": book.get("publisher") or "-",
+        "updated_at": book.get("updated_at") or 0,
+    } for book in books]
+    return {
+        "items": items,
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "total_pages": (total + page_size - 1) // page_size,
+    }
 
 
 class QueryParams(BaseModel):
