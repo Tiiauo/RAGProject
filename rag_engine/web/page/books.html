@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark">
     <title>掌柜智库 · 书籍目录</title>
     <link rel="stylesheet" href="book-theme.css">
 </head>
@@ -41,17 +42,7 @@
                 <strong>全部书籍</strong>
                 <span id="pageMeta" aria-live="polite">正在读取目录…</span>
             </div>
-            <div class="book-index" role="table" aria-label="书籍目录">
-                <div class="book-row book-head" role="row">
-                    <span role="columnheader">序号</span>
-                    <span role="columnheader">书籍</span>
-                    <span role="columnheader">作者</span>
-                    <span role="columnheader">分类</span>
-                    <span role="columnheader">出版社</span>
-                    <span role="columnheader">最近更新</span>
-                </div>
-                <div id="bookRows" role="rowgroup"></div>
-            </div>
+            <div class="book-shelf" id="bookRows" aria-label="书籍书架"></div>
             <nav class="catalog-pagination" id="pagination" aria-label="目录分页"></nav>
         </section>
     </main>
@@ -59,7 +50,7 @@
 
 <script>
     const API_BASE = 'http://127.0.0.1:8001';
-    // 固定每页六本，目录在常用桌面高度下完整展示，不再出现悬停后难以操作的内部滚动条。
+    // 固定每页六本，书架以 3 列 × 2 行完整展示，目录在常用桌面高度下不出现内部滚动条。
     const PAGE_SIZE = 6;
     const bookRows = document.getElementById('bookRows');
     const bookTotal = document.getElementById('bookTotal');
@@ -82,12 +73,16 @@
         return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
     }
 
-    function cell(className, text, role = 'cell') {
-        const element = document.createElement('span');
-        element.className = className;
-        element.textContent = text;
-        element.setAttribute('role', role);
-        return element;
+    // 名称与值直接作为 .shelf-meta 网格的子元素，保证每行只显示一条信息，
+    // 且所有信息值沿固定的名称列纵向对齐（等效制表位）。
+    function metaField(label, value) {
+        const labelEl = document.createElement('span');
+        labelEl.className = 'meta-label';
+        labelEl.textContent = label;
+        const valueEl = document.createElement('span');
+        valueEl.className = 'meta-value';
+        valueEl.textContent = value;
+        return [labelEl, valueEl];
     }
 
     function renderBooks(items) {
@@ -101,26 +96,35 @@
         }
 
         items.forEach((book, index) => {
-            const row = document.createElement('article');
-            row.className = 'book-row book-item';
-            row.setAttribute('role', 'row');
-            row.appendChild(cell('book-no', String((currentPage - 1) * PAGE_SIZE + index + 1).padStart(2, '0')));
+            const card = document.createElement('article');
+            card.className = 'shelf-card';
 
-            const name = document.createElement('div');
-            name.className = 'book-name';
-            name.setAttribute('role', 'cell');
-            const title = document.createElement('strong');
+            const head = document.createElement('div');
+            head.className = 'shelf-head';
+            const no = document.createElement('span');
+            no.className = 'shelf-no';
+            no.textContent = String((currentPage - 1) * PAGE_SIZE + index + 1).padStart(2, '0');
+            const title = document.createElement('h3');
             title.textContent = book.book_title || '未命名书籍';
-            const summary = document.createElement('p');
-            summary.textContent = book.summary || '暂无简介';
-            name.append(title, summary);
-            row.appendChild(name);
+            head.append(no, title);
 
-            row.appendChild(cell('book-cell', listText(book.authors)));
-            row.appendChild(cell('book-cell', listText(book.categories)));
-            row.appendChild(cell('book-cell', book.publisher || '-'));
-            row.appendChild(cell('book-cell', formatUpdatedAt(book.updated_at)));
-            bookRows.appendChild(row);
+            const meta = document.createElement('div');
+            meta.className = 'shelf-meta';
+            for (const [label, value] of [
+                ['作者', listText(book.authors)],
+                ['分类', listText(book.categories)],
+                ['出版社', book.publisher || '-'],
+                ['最近更新', formatUpdatedAt(book.updated_at)],
+            ]) {
+                meta.append(...metaField(label, value));
+            }
+
+            const summary = document.createElement('p');
+            summary.className = 'shelf-summary';
+            summary.textContent = book.summary || '暂无简介';
+
+            card.append(head, meta, summary);
+            bookRows.appendChild(card);
         });
     }
 

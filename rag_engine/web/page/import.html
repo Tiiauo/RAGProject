@@ -3,12 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark">
     <title>掌柜智库 · 资料导入</title>
     <link rel="stylesheet" href="book-theme.css">
 </head>
 <body class="import-page">
 <div class="app">
-    <!-- 两个页面复用顶部导航，避免功能轨道挤占工作区宽度。 -->
+    <!-- 三个页面复用顶部导航，避免功能轨道挤占工作区宽度。 -->
     <header class="portal-nav">
         <a class="nav-brand" href="chat.html" aria-label="掌柜智库首页">
             <span class="nav-mark" aria-hidden="true">書</span>
@@ -60,18 +61,22 @@
             </section>
 
             <aside class="process-notes" aria-label="入库处理说明">
-                <span class="process-kicker">02 / PIPELINE</span>
-                <h2>一次提交，完成<br>图文知识入库</h2>
+                <div class="process-head">
+                    <div>
+                        <span class="process-kicker">02 / PIPELINE</span>
+                        <h2>一次提交，完成图文知识入库</h2>
+                    </div>
+                    <div class="boundary-note">
+                        <span>本期范围</span>
+                        <p>仅处理文本与图片书籍，不包含音频、字幕或播放功能。</p>
+                    </div>
+                </div>
                 <ol class="process-list">
                     <li><b>01</b><div><strong>识别书籍主体</strong><span>确认书名和核心实体</span></div></li>
                     <li><b>02</b><div><strong>解析章节结构</strong><span>保留标题层级与正文关系</span></div></li>
                     <li><b>03</b><div><strong>关联书中图片</strong><span>生成描述并连接上下文</span></div></li>
                     <li><b>04</b><div><strong>切片并写入索引</strong><span>建立可检索的本地知识</span></div></li>
                 </ol>
-                <div class="boundary-note">
-                    <span>本期范围</span>
-                    <p>仅处理文本与图片书籍，不包含音频、字幕或播放功能。</p>
-                </div>
             </aside>
         </div>
     </main>
@@ -88,8 +93,8 @@
     dropZone.addEventListener('dragover', (e) => {
         e.preventDefault();
         // 只同步新工作台的拖放反馈，不改变文件选择和上传契约。
-        dropZone.style.borderColor = '#3156d3';
-        dropZone.style.background = '#3156d3';
+        dropZone.style.borderColor = '#e0a458';
+        dropZone.style.background = 'rgba(224, 164, 88, .08)';
     });
 
     dropZone.addEventListener('dragleave', (e) => {
@@ -123,11 +128,11 @@
         text.textContent = Math.round(safePercentage) + '%';
 
         if (safePercentage >= 100) {
-            bar.style.background = '#28775d';
+            bar.style.background = '#66b48f';
         } else if (safePercentage < 10) {
-            bar.style.background = '#a46a24';
+            bar.style.background = '#d9a05b';
         } else {
-            bar.style.background = '#3156d3';
+            bar.style.background = '#e0a458';
         }
     }
 
@@ -207,7 +212,7 @@
 
             const errLog = document.createElement('li');
             errLog.textContent = "❌ 网络请求失败或服务器异常";
-            errLog.style.color = "#a54242";
+            errLog.style.color = "#d97a6e";
             logListEl.appendChild(errLog);
         }
     }
@@ -330,7 +335,7 @@
                     const logListEl = itemEl.querySelector('.log-list');
                     const errLog = document.createElement('li');
                     errLog.textContent = "❌ 工作流执行失败中止";
-                    errLog.style.color = "#a54242";
+                    errLog.style.color = "#d97a6e";
                     logListEl.appendChild(errLog);
 
                 } else if (data.status === 'processing') {

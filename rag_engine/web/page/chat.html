@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8"/>
     <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+    <meta name="color-scheme" content="dark"/>
     <title>掌柜智库 · 书籍问答</title>
     <link rel="stylesheet" href="book-theme.css">
 </head>
@@ -51,8 +52,8 @@
                 <div class="chat" id="chat">
                     <div class="dayline">本次会话</div>
                     <div class="msg bot">
-                        <div class="avatar bot">書</div>
-                        <div>
+                        <div class="avatar" aria-hidden="true">書</div>
+                        <div class="msg-body">
                             <div class="bubble">你好，我是书籍知识助手。可以让我推荐书籍、查看书籍详情，或查询正文、读书笔记和 FAQ。</div>
                             <div class="meta">试试：“推荐几本科幻小说”或“《三体》的主要内容是什么？”</div>
                         </div>
@@ -61,9 +62,8 @@
 
                 <footer class="composer-zone">
                     <div class="composer">
-                        <span class="composer-prefix" aria-hidden="true">Q</span>
                         <textarea id="input" placeholder="输入书名、主题或问题"></textarea>
-                        <button class="send" id="send">发送 <span aria-hidden="true">↗</span></button>
+                        <button class="send" id="send" aria-label="发送消息"><span aria-hidden="true">↑</span></button>
                     </div>
                     <div class="hint"><span class="kbd">Enter</span> 发送 · <span class="kbd">Shift + Enter</span> 换行</div>
                 </footer>
@@ -554,11 +554,10 @@
     function addUserMsg(text) {
         const html = `
         <div class="msg user">
-          <div>
+          <div class="msg-body">
             <div class="bubble">${escapeHtml(text)}</div>
             <div class="meta">${nowTime()}</div>
           </div>
-          <div class="avatar">我</div>
         </div>
       `;
         chatEl.insertAdjacentHTML('beforeend', html);
@@ -568,11 +567,10 @@
     function addUserMsgWithTime(text, ts) {
         const html = `
         <div class="msg user">
-          <div>
+          <div class="msg-body">
             <div class="bubble">${escapeHtml(text)}</div>
             <div class="meta">${formatTime(ts)}</div>
           </div>
-          <div class="avatar">我</div>
         </div>
       `;
         chatEl.insertAdjacentHTML('beforeend', html);
@@ -583,8 +581,8 @@
         const id = 'bot-his-' + Math.random().toString(36).slice(2);
         const html = `
         <div class="msg bot" id="${id}">
-          <div class="avatar bot">書</div>
-          <div>
+          <div class="avatar" aria-hidden="true">書</div>
+          <div class="msg-body">
             <div class="bubble"><div class="answer"></div></div>
             <div class="meta">${formatTime(item.ts)}</div>
           </div>
@@ -603,8 +601,8 @@
         const id = 'bot-' + Math.random().toString(36).slice(2);
         const html = `
         <div class="msg bot" id="${id}">
-          <div class="avatar bot">書</div>
-          <div style="min-width: 180px;">
+          <div class="avatar" aria-hidden="true">書</div>
+          <div class="msg-body" style="min-width: 180px;">
             <div class="bubble">
               <span class="typing"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
               <details class="progress" open>
